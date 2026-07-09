@@ -1,57 +1,50 @@
 package com.zxf.ticketdispatcher.entity;
 
-import jakarta.persistence.*;
+import com.baomidou.mybatisplus.annotation.FieldFill;
+import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableField;
+import com.baomidou.mybatisplus.annotation.TableId;
+import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Getter;
 import lombok.Setter;
 
 import java.time.LocalDateTime;
 
-@Entity
-@Table(name = "tickets")
+@TableName("tickets")
 @Getter
 @Setter
 public class Ticket {
 
-    @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @TableId(type = IdType.AUTO)
     private Long id;
 
-    @Column(nullable = false, length = 256)
+    @TableField
     private String title;
 
-    @Column(columnDefinition = "TEXT")
+    @TableField
     private String description;
 
-    @Column(nullable = false, length = 32)
+    @TableField
     private String status;
 
-    @Column(nullable = false, length = 16)
+    @TableField
     private String priority;
 
-    @Column(nullable = false, length = 32)
+    @TableField
     private String category;
 
-    @Column(nullable = false, length = 64)
+    @TableField
     private String creatorName;
 
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "assignee_id")
-    private User assignee;
+    @TableField("assignee_id")
+    private Long assigneeId;
 
-    @Column(nullable = false, updatable = false)
+    @TableField(exist = false)
+    private String assigneeName;
+
+    @TableField(fill = FieldFill.INSERT)
     private LocalDateTime createdAt;
 
-    @Column(nullable = false)
+    @TableField(fill = FieldFill.INSERT_UPDATE)
     private LocalDateTime updatedAt;
-
-    @PrePersist
-    protected void onCreate() {
-        createdAt = LocalDateTime.now();
-        updatedAt = LocalDateTime.now();
-    }
-
-    @PreUpdate
-    protected void onUpdate() {
-        updatedAt = LocalDateTime.now();
-    }
 }

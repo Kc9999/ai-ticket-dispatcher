@@ -1,5 +1,8 @@
 package com.zxf.ticketdispatcher.service;
 
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.metadata.OrderItem;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.zxf.ticketdispatcher.dto.request.CreateTicketRequest;
 import com.zxf.ticketdispatcher.dto.request.UpdateTicketRequest;
 import com.zxf.ticketdispatcher.dto.response.PagedResponse;
@@ -8,118 +11,124 @@ import com.zxf.ticketdispatcher.entity.Ticket;
 import com.zxf.ticketdispatcher.entity.User;
 import com.zxf.ticketdispatcher.exception.ResourceNotFoundException;
 import com.zxf.ticketdispatcher.mapper.EntityMapper;
-import com.zxf.ticketdispatcher.repository.TicketRepository;
-import com.zxf.ticketdispatcher.repository.UserRepository;
-import jakarta.persistence.criteria.Predicate;
+import com.zxf.ticketdispatcher.mapper.TicketMapper;
+import com.zxf.ticketdispatcher.mapper.UserMapper;
 import lombok.RequiredArgsConstructor;
-import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
-import org.springframework.data.domain.Pageable;
-import org.springframework.data.domain.Sort;
-import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.ArrayList;
 import java.util.List;
 
 @Service
 @RequiredArgsConstructor
 public class TicketService {
 
-    private final TicketRepository ticketRepository;
-    private final UserRepository userRepository;
+    private final TicketMapper ticketMapper;
+    private final UserMapper userMapper;
+
+    private void populateAssigneeName(Ticket ticket) {
+        if (ticket != null && ticket.getAssigneeId() != null) {
+            User user = userMapper.selectById(ticket.getAssigneeId());
+            if (user != null) {
+                ticket.setAssigneeName(user.getName());
+            }
+        }
+    }
 
     @Transactional
     public TicketResponse create(CreateTicketRequest request) {
         Ticket ticket = EntityMapper.toEntity(request);
 
         if (request.getAssigneeId() != null) {
-            User assignee = userRepository.findById(request.getAssigneeId())
-                    .orElseThrow(() -> new ResourceNotFoundException("User", request.getAssigneeId()));
-            ticket.setAssignee(assignee);
+            if (userMapper.selectById(request.getAssigneeId()) == null) {
+                throw new ResourceNotFoundException("User", request.getAssigneeId());
+            }
         }
 
-        Ticket saved = ticketRepository.save(ticket);
-        return EntityMapper.toResponse(saved);
+        ticketMapper.insert(ticket);
+        populateAssigneeName(ticket);
+        return EntityMapper.toResponse(ticket);
     }
 
     public TicketResponse findById(Long id) {
-        Ticket ticket = ticketRepository.findById(id)
-                .orElseThrow(() -> new ResourceNotFoundException("Ticket", id));
+        Ticket ticket = ticketMapper.selectById(id);
+        if (ticket == null) {
+            throw new ResourceNotFoundException("Ticket", id);
+        }
+        populateAssigneeName(ticket);
         return EntityMapper.toResponse(ticket);
     }
 
     public PagedResponse<TicketResponse> findAll(
             String status, String priority, String category,
-            Long assigneeId, String keyword, int page, int size, String sort) {
+            Long assigneeId, String keyword, int pageNum, int size, String sort) {
 
-        Sort sorting;
-        if (sort != null && !sort.isBlank()) {
-            String[] parts = sort.split(",");
-            String field = parts[0];
-            Sort.Direction dir = parts.length > 1 && "asc".equalsIgnoreCase(parts[1])
-                    ? Sort.Direction.ASC : Sort.Direction.DESC;
-            sorting = Sort.by(dir, field);
-        } else {
-            sorting = Sort.by(Sort.Direction.DESC, "createdAt");
+        // Build dynamic query
+        LambdaQueryWrapper<Ticket> qw = new LambdaQueryWrapper<>();
+        qw.eq(status != null && !status.isBlank(), Ticket::getStatus, status);
+        qw.eq(priority != null && !priority.isBlank(), Ticket::getPriority, priority);
+        qw.eq(category != null && !category.isBlank(), Ticket::getCategory, category);
+        qw.eq(assigneeId != null, Ticket::getAssigneeId, assigneeId);
+        if (keyword != null && !keyword.isBlank()) {
+            qw.apply("LOWER(title) LIKE LOWER({0})", "%" + keyword + "%");
         }
 
-        Pageable pageable = PageRequest.of(page, size, sorting);
+        // Build sort
+        Page<Ticket> page = new Page<>(pageNum, size, true);
+        if (sort != null && !sort.isBlank()) {
+            String[] parts = sort.split(",");
+            String fieldName = parts[0];
+            boolean asc = parts.length > 1 && "asc".equalsIgnoreCase(parts[1]);
+            // camelCase to snake_case for DB column
+            String columnName = fieldName.replaceAll("([a-z])([A-Z])", "$1_$2").toLowerCase();
+            page.addOrder(asc ? OrderItem.asc(columnName) : OrderItem.desc(columnName));
+        } else {
+            page.addOrder(OrderItem.desc("created_at"));
+        }
 
-        Specification<Ticket> spec = (root, query, cb) -> {
-            List<Predicate> predicates = new ArrayList<>();
-            if (status != null && !status.isBlank()) {
-                predicates.add(cb.equal(root.get("status"), status));
-            }
-            if (priority != null && !priority.isBlank()) {
-                predicates.add(cb.equal(root.get("priority"), priority));
-            }
-            if (category != null && !category.isBlank()) {
-                predicates.add(cb.equal(root.get("category"), category));
-            }
-            if (assigneeId != null) {
-                predicates.add(cb.equal(root.get("assignee").get("id"), assigneeId));
-            }
-            if (keyword != null && !keyword.isBlank()) {
-                predicates.add(cb.like(cb.lower(root.get("title")), "%" + keyword.toLowerCase() + "%"));
-            }
-            return cb.and(predicates.toArray(new Predicate[0]));
-        };
+        // Execute query
+        Page<Ticket> pageResult = ticketMapper.selectPage(page, qw);
+        pageResult.setTotal(ticketMapper.selectCount(qw));
 
-        Page<Ticket> pageResult = ticketRepository.findAll(spec, pageable);
+        // Populate assignee names
+        pageResult.getRecords().forEach(this::populateAssigneeName);
 
-        List<TicketResponse> content = pageResult.getContent().stream()
+        List<TicketResponse> content = pageResult.getRecords().stream()
                 .map(EntityMapper::toResponse)
                 .toList();
 
-        return new PagedResponse<>(content, pageResult.getNumber(), pageResult.getSize(), pageResult.getTotalElements());
+        return new PagedResponse<>(content, (int) pageResult.getCurrent() - 1,
+                (int) pageResult.getSize(), pageResult.getTotal());
     }
 
     @Transactional
     public TicketResponse update(Long id, UpdateTicketRequest request) {
-        Ticket ticket = ticketRepository.findById(id)
-                .orElseThrow(() -> new ResourceNotFoundException("Ticket", id));
+        Ticket ticket = ticketMapper.selectById(id);
+        if (ticket == null) {
+            throw new ResourceNotFoundException("Ticket", id);
+        }
 
         EntityMapper.updateEntity(ticket, request);
 
         if (request.getAssigneeId() != null) {
-            User assignee = userRepository.findById(request.getAssigneeId())
-                    .orElseThrow(() -> new ResourceNotFoundException("User", request.getAssigneeId()));
-            ticket.setAssignee(assignee);
+            if (userMapper.selectById(request.getAssigneeId()) == null) {
+                throw new ResourceNotFoundException("User", request.getAssigneeId());
+            }
+            ticket.setAssigneeId(request.getAssigneeId());
         } else {
-            ticket.setAssignee(null);
+            ticket.setAssigneeId(null);
         }
 
-        Ticket saved = ticketRepository.save(ticket);
-        return EntityMapper.toResponse(saved);
+        ticketMapper.updateById(ticket);
+        populateAssigneeName(ticket);
+        return EntityMapper.toResponse(ticket);
     }
 
     @Transactional
     public void delete(Long id) {
-        if (!ticketRepository.existsById(id)) {
+        if (ticketMapper.selectById(id) == null) {
             throw new ResourceNotFoundException("Ticket", id);
         }
-        ticketRepository.deleteById(id);
+        ticketMapper.deleteById(id);
     }
 }

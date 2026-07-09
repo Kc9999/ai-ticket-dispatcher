@@ -24,6 +24,7 @@ public class EntityMapper {
         ticket.setPriority(Optional.ofNullable(request.getPriority()).orElse(TicketPriority.MEDIUM.name()));
         ticket.setCategory(Optional.ofNullable(request.getCategory()).orElse(TicketCategory.TASK.name()));
         ticket.setCreatorName(request.getCreatorName());
+        ticket.setAssigneeId(request.getAssigneeId());
         return ticket;
     }
 
@@ -51,10 +52,8 @@ public class EntityMapper {
         resp.setPriority(ticket.getPriority());
         resp.setCategory(ticket.getCategory());
         resp.setCreatorName(ticket.getCreatorName());
-        if (ticket.getAssignee() != null) {
-            resp.setAssigneeId(ticket.getAssignee().getId());
-            resp.setAssigneeName(ticket.getAssignee().getName());
-        }
+        resp.setAssigneeId(ticket.getAssigneeId());
+        resp.setAssigneeName(ticket.getAssigneeName());
         resp.setCreatedAt(ticket.getCreatedAt());
         resp.setUpdatedAt(ticket.getUpdatedAt());
         return resp;
