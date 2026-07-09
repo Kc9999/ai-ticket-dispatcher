@@ -284,6 +284,12 @@ mybatis-plus:
     map-underscore-to-camel-case: true
     log-impl: org.apache.ibatis.logging.stdout.StdOutImpl
   global-config:
+
+logging:
+  level:
+    com.zxf.ticketdispatcher: DEBUG
+  pattern:
+    console: "%d{HH:mm:ss.SSS} [%thread] %-5level %logger{36} - %msg%n"
     db-config:
       id-type: auto
 ```
