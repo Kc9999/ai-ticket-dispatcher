@@ -1,0 +1,17 @@
+spring:
+  application:
+    name: ai-ticket-dispatcher
+
+  datasource:
+    url: jdbc:postgresql://localhost:5432/ticket_dispatcher
+    username: sun
+    password:
+
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    show-sql: true
+    open-in-view: true
+
+server:
+  port: 8180
