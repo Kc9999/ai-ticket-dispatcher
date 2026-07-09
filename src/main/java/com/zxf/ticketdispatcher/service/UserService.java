@@ -9,11 +9,13 @@ import com.zxf.ticketdispatcher.exception.ResourceNotFoundException;
 import com.zxf.ticketdispatcher.mapper.EntityMapper;
 import com.zxf.ticketdispatcher.mapper.UserMapper;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class UserService {
@@ -22,41 +24,54 @@ public class UserService {
 
     @Transactional
     public UserResponse create(CreateUserRequest request) {
+        log.info("创建用户: name={}, email={}, role={}", request.getName(), request.getEmail(), request.getRole());
         User user = EntityMapper.toEntity(request);
         userMapper.insert(user);
+        log.info("用户创建成功: id={}, email={}", user.getId(), user.getEmail());
         return EntityMapper.toResponse(user);
     }
 
     public UserResponse findById(Long id) {
+        log.debug("查询用户: id={}", id);
         User user = userMapper.selectById(id);
         if (user == null) {
+            log.warn("用户不存在: id={}", id);
             throw new ResourceNotFoundException("User", id);
         }
         return EntityMapper.toResponse(user);
     }
 
     public List<UserResponse> findAll() {
-        return userMapper.selectList(null).stream()
+        log.debug("查询所有用户");
+        List<UserResponse> users = userMapper.selectList(null).stream()
                 .map(EntityMapper::toResponse)
                 .toList();
+        log.debug("用户列表查询完成: total={}", users.size());
+        return users;
     }
 
     @Transactional
     public UserResponse update(Long id, UpdateUserRequest request) {
+        log.info("更新用户: id={}, name={}, email={}, role={}", id, request.getName(), request.getEmail(), request.getRole());
         User user = userMapper.selectById(id);
         if (user == null) {
+            log.warn("用户不存在，无法更新: id={}", id);
             throw new ResourceNotFoundException("User", id);
         }
         EntityMapper.updateEntity(user, request);
         userMapper.updateById(user);
+        log.info("用户更新成功: id={}", id);
         return EntityMapper.toResponse(user);
     }
 
     @Transactional
     public void delete(Long id) {
+        log.info("删除用户: id={}", id);
         if (userMapper.selectCount(new LambdaQueryWrapper<User>().eq(User::getId, id)) == 0) {
+            log.warn("用户不存在，无法删除: id={}", id);
             throw new ResourceNotFoundException("User", id);
         }
         userMapper.deleteById(id);
+        log.info("用户删除成功: id={}", id);
     }
 }

@@ -14,11 +14,13 @@ import com.zxf.ticketdispatcher.mapper.EntityMapper;
 import com.zxf.ticketdispatcher.mapper.TicketMapper;
 import com.zxf.ticketdispatcher.mapper.UserMapper;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class TicketService {
@@ -37,6 +39,10 @@ public class TicketService {
 
     @Transactional
     public TicketResponse create(CreateTicketRequest request) {
+        log.info("创建工单: title={}, priority={}, category={}, creatorName={}, assigneeId={}",
+                request.getTitle(), request.getPriority(), request.getCategory(),
+                request.getCreatorName(), request.getAssigneeId());
+
         Ticket ticket = EntityMapper.toEntity(request);
 
         if (request.getAssigneeId() != null) {
@@ -47,12 +53,15 @@ public class TicketService {
 
         ticketMapper.insert(ticket);
         populateAssigneeName(ticket);
+        log.info("工单创建成功: id={}", ticket.getId());
         return EntityMapper.toResponse(ticket);
     }
 
     public TicketResponse findById(Long id) {
+        log.debug("查询工单: id={}", id);
         Ticket ticket = ticketMapper.selectById(id);
         if (ticket == null) {
+            log.warn("工单不存在: id={}", id);
             throw new ResourceNotFoundException("Ticket", id);
         }
         populateAssigneeName(ticket);
@@ -62,6 +71,9 @@ public class TicketService {
     public PagedResponse<TicketResponse> findAll(
             String status, String priority, String category,
             Long assigneeId, String keyword, int pageNum, int size, String sort) {
+
+        log.debug("查询工单列表: status={}, priority={}, category={}, assigneeId={}, keyword={}, page={}, size={}",
+                status, priority, category, assigneeId, keyword, pageNum, size);
 
         // Build dynamic query
         LambdaQueryWrapper<Ticket> qw = new LambdaQueryWrapper<>();
@@ -79,7 +91,6 @@ public class TicketService {
             String[] parts = sort.split(",");
             String fieldName = parts[0];
             boolean asc = parts.length > 1 && "asc".equalsIgnoreCase(parts[1]);
-            // camelCase to snake_case for DB column
             String columnName = fieldName.replaceAll("([a-z])([A-Z])", "$1_$2").toLowerCase();
             page.addOrder(asc ? OrderItem.asc(columnName) : OrderItem.desc(columnName));
         } else {
@@ -97,14 +108,19 @@ public class TicketService {
                 .map(EntityMapper::toResponse)
                 .toList();
 
+        log.debug("工单列表查询完成: total={}, returned={}", pageResult.getTotal(), content.size());
         return new PagedResponse<>(content, (int) pageResult.getCurrent() - 1,
                 (int) pageResult.getSize(), pageResult.getTotal());
     }
 
     @Transactional
     public TicketResponse update(Long id, UpdateTicketRequest request) {
+        log.info("更新工单: id={}, title={}, status={}, assigneeId={}",
+                id, request.getTitle(), request.getStatus(), request.getAssigneeId());
+
         Ticket ticket = ticketMapper.selectById(id);
         if (ticket == null) {
+            log.warn("工单不存在，无法更新: id={}", id);
             throw new ResourceNotFoundException("Ticket", id);
         }
 
@@ -121,14 +137,18 @@ public class TicketService {
 
         ticketMapper.updateById(ticket);
         populateAssigneeName(ticket);
+        log.info("工单更新成功: id={}", id);
         return EntityMapper.toResponse(ticket);
     }
 
     @Transactional
     public void delete(Long id) {
+        log.info("删除工单: id={}", id);
         if (ticketMapper.selectById(id) == null) {
+            log.warn("工单不存在，无法删除: id={}", id);
             throw new ResourceNotFoundException("Ticket", id);
         }
         ticketMapper.deleteById(id);
+        log.info("工单删除成功: id={}", id);
     }
 }
