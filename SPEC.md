@@ -1,7 +1,7 @@
 # 智能工单分配系统 — 技术规格说明书
 
-> 版本: v0.2
-> 最后更新: 2026-07-09
+> 版本: v0.3
+> 最后更新: 2026-07-10
 
 ---
 
@@ -14,6 +14,9 @@
 - 实现工单的创建与列表查询 REST API
 - 完成数据库版本化迁移（Flyway）
 - 持久层使用 MyBatis Plus（取代 JPA/Hibernate）
+- 引入 SDD（Specification-Driven Development）+ TDD（Test-Driven Development）方法论
+- 集成 SpringDoc OpenAPI 3.1.0，提供 Swagger UI 交互式文档
+- 建立完整的单元测试 + 集成测试体系
 
 ---
 
@@ -28,6 +31,10 @@
 | 迁移工具   | Flyway                              | 社区版，手动 @Configuration 管理   |
 | AI 框架    | LangChain4j (DashScope 集成)        | Phase 2 引入                        |
 | LLM 服务   | 阿里百炼平台 (qwen-max 等)          | API Key 从环境变量读取              |
+| API 文档   | SpringDoc OpenAPI                   | 3.0.3 (Swagger UI + /v3/api-docs)  |
+| 测试框架   | JUnit 5 + Mockito + AssertJ         | 单元测试 (Service 层)               |
+| 集成测试   | Testcontainers                      | 1.21.4 (容器化 PostgreSQL)          |
+| 覆盖率     | JaCoCo                              | 0.8.12                             |
 | 构建工具   | Maven                               | Wrapper 已内置                      |
 | API 风格   | 标准 REST（Controller → Service → Mapper 分层） |
 
@@ -178,10 +185,12 @@ src/main/java/com/zxf/ticketdispatcher/
 ├── config/
 │   ├── WebConfig.java                      -- CORS 跨域配置
 │   ├── FlywayConfig.java                   -- 手动 Flyway + BeanFactoryPostProcessor
-│   └── DatabaseMetaObjectHandler.java      -- MyBatis Plus 审计时间戳自动填充
+│   ├── DatabaseMetaObjectHandler.java      -- MyBatis Plus 审计时间戳自动填充
+│   └── OpenApiConfig.java                  -- SpringDoc OpenAPI 元信息配置
 ├── controller/
-│   ├── TicketController.java
-│   └── UserController.java
+│   ├── RootController.java                  -- API 信息索引 (GET /)
+│   ├── TicketController.java               -- @Tag + @Operation 注解
+│   └── UserController.java                 -- @Tag + @Operation 注解
 ├── dto/
 │   ├── request/
 │   │   ├── CreateTicketRequest.java
@@ -218,6 +227,18 @@ src/main/resources/
     ├── V1__create_users_table.sql
     ├── V2__create_tickets_table.sql
     └── V3__seed_sample_users.sql
+```
+
+```
+src/test/java/com/zxf/ticketdispatcher/
+├── service/
+│   ├── TicketServiceTest.java               -- 11 个单元测试（Mockito）
+│   └── UserServiceTest.java                 -- 10 个单元测试（Mockito）
+└── integration/
+    └── TicketIntegrationTest.java           -- Testcontainers 端到端集成测试
+
+docs/
+└── openapi.json                             -- 自动生成的 OpenAPI 3.1.0 规格文件
 ```
 
 ---
@@ -260,7 +281,27 @@ src/main/resources/
     <groupId>org.flywaydb</groupId>
     <artifactId>flyway-database-postgresql</artifactId>
 </dependency>
+
+<!-- SpringDoc OpenAPI（SDD 核心依赖） -->
+<dependency>
+    <groupId>org.springdoc</groupId>
+    <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
+    <version>3.0.3</version>
+</dependency>
 ```
+
+<!-- 测试 -->
+<dependency>
+    <groupId>org.springframework.boot</groupId>
+    <artifactId>spring-boot-starter-test</artifactId>
+    <scope>test</scope>
+</dependency>
+<dependency>
+    <groupId>org.testcontainers</groupId>
+    <artifactId>postgresql</artifactId>
+    <scope>test</scope>
+    <version>1.21.4</version>
+</dependency>
 
 > **Phase 2 将追加**: langchain4j-core, langchain4j-dashscope
 
@@ -292,6 +333,12 @@ logging:
     console: "%d{HH:mm:ss.SSS} [%thread] %-5level %logger{36} - %msg%n"
     db-config:
       id-type: auto
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+  api-docs:
+    path: /v3/api-docs
 ```
 
 > Flyway 通过 `FlywayConfig.java` 手动管理，不在 yaml 中配置。
@@ -306,10 +353,49 @@ logging:
 - **审计字段**: `created_at`/`updated_at` 由 `DatabaseMetaObjectHandler`（MyBatis Plus MetaObjectHandler）自动填充
 - **关联查询**: User 和 Ticket 之间不建 ORM 关联，`assigneeId` 作为普通字段存储，`assigneeName` 通过 Service 层 `userMapper.selectById()` 查询填充
 - **DB 迁移幂等**: V3 示例数据使用 `ON CONFLICT DO NOTHING` 防止重复启动时报错
+- **日志体系**: Service 层使用 @Slf4j，INFO 记录增删改、DEBUG 记录查询、WARN 记录预期异常；全局异常处理器按异常类型分级记录
+- **API 文档**: 所有 Controller 使用 @Tag / @Operation / @ApiResponse 注解，所有 DTO 使用 @Schema 注解；Swagger UI 可通过 /swagger-ui.html 访问
+- **OpenAPI 规格**: /v3/api-docs 端点输出 OpenAPI 3.1.0 JSON，每次注解变更后通过 curl 拉取并存至 docs/openapi.json
 
 ---
 
-## 9. Phase 2 规划预览（不纳入本期实现）
+## 9. SDD + TDD 开发方法论
+
+### 9.1 SDD（Specification-Driven Development）
+
+项目采用 Spec-Driven 开发流程：
+
+1. **SPEC.md** 作为活的规格文档，记录 API 合约、数据模型、配置约定
+2. **SpringDoc OpenAPI** 从代码注解自动生成可机器验证的 API 规格（docs/openapi.json）
+3. **每次逻辑改动必须同步更新 SPEC.md**——包括版本号、变更章节、新增配置项
+4. SPEC.md v0.3 开始记录 SDD/TDD 实践本身
+
+### 9.2 TDD（Test-Driven Development）
+
+测试分层：
+
+| 层级 | 技术 | 覆盖范围 |
+|------|------|----------|
+| 单元测试 | JUnit 5 + Mockito + AssertJ | Service 层业务逻辑，Mock Mapper |
+| 集成测试 | Testcontainers + @SpringBootTest | 真实 PG 容器 + 完整 HTTP 请求链路 |
+| 覆盖率 | JaCoCo | ./mvnw jacoco:report → target/site/jacoco/ |
+
+测试编写规范：
+- 每个 Service 对应一个 *ServiceTest，使用 @Nested + @DisplayName 组织用例
+- 必须覆盖：正常路径、资源不存在异常、参数边界
+- 集成测试放在 integration/ 包下，使用 @DynamicPropertySource 注入容器数据源
+
+### 9.3 当前测试覆盖
+
+```
+TicketServiceTest   — 11 tests, 全绿
+UserServiceTest     — 10 tests, 全绿
+TicketIntegrationTest — 4 scenarios (需 Docker 环境)
+```
+
+---
+
+## 10. Phase 2 规划预览（不纳入本期实现）
 
 - 集成 LangChain4j + DashScope（阿里百炼 Qwen 模型）
 - AI 自动分配工单（Automatic Ticket Dispatch）
@@ -320,7 +406,7 @@ logging:
 
 ---
 
-## 10. 开发启动步骤
+## 11. 开发启动步骤
 
 ```bash
 # 1. 确认 PostgreSQL 运行中
