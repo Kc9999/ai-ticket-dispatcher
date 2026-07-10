@@ -16,6 +16,9 @@ public class UserResponse {
     private String name;
         @Schema(description = "邮箱")
     private String email;
+
+    @Schema(description = "登录用户名")
+    private String username;
         @Schema(description = "角色: AGENT / ADMIN")
     private String role;
         @Schema(description = "创建时间")
