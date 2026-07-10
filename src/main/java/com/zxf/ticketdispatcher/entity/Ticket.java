@@ -38,6 +38,9 @@ public class Ticket {
 
     @TableField("assignee_id")
     private Long assigneeId;
+    public Long getAssigneeId() { return assigneeId; }
+    public void setAssigneeId(Long assigneeId) { this.assigneeId = assigneeId; }
+
 
     @TableField(exist = false)
     private String assigneeName;

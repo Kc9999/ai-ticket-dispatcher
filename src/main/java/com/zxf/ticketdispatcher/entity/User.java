@@ -22,6 +22,12 @@ public class User {
     private String name;
 
     @TableField
+    private String username;
+
+    @TableField("password_hash")
+    private String passwordHash;
+
+    @TableField
     private String email;
 
     @TableField
