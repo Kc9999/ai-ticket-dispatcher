@@ -29,8 +29,22 @@ public class UserService {
     public UserResponse create(CreateUserRequest request) {
         log.info("创建用户: name={}, email={}, role={}", request.getName(), request.getEmail(), request.getRole());
         User user = EntityMapper.toEntity(request);
+
+        // 自动生成用户名（取邮箱 @ 前部分，若已存在则追加数字）
+        String baseUsername = request.getEmail().substring(0, request.getEmail().indexOf('@'));
+        String username = baseUsername;
+        int suffix = 1;
+        while (userMapper.selectCount(
+                new LambdaQueryWrapper<User>().eq(User::getUsername, username)) > 0) {
+            username = baseUsername + suffix++;
+        }
+        user.setUsername(username);
+
+        // 设置默认密码
+        user.setPasswordHash(passwordEncoder.encode("password123"));
+
         userMapper.insert(user);
-        log.info("用户创建成功: id={}, email={}", user.getId(), user.getEmail());
+        log.info("用户创建成功: id={}, email={}, username={}", user.getId(), user.getEmail(), username);
         return EntityMapper.toResponse(user);
     }
 
