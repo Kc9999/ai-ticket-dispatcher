@@ -462,9 +462,10 @@ class TicketServiceTest {
         }
 
         @Test
-        @DisplayName("RESOLVED → CLOSED 正常流转")
+        @DisplayName("RESOLVED → CLOSED 正常流转，释放处理人负载")
         void fromResolvedToClosed() {
             existingTicket.setStatus("RESOLVED");
+            agent.setCurrentLoad(3);  // 初始负载 3
             when(ticketMapper.selectById(1L)).thenReturn(existingTicket);
             when(ticketMapper.updateById(any(Ticket.class))).thenReturn(1);
             when(assignmentLogMapper.insert(any(AssignmentLog.class))).thenReturn(1);
@@ -473,6 +474,9 @@ class TicketServiceTest {
             TicketResponse resp = ticketService.transition(1L, "CLOSED", 2L, "AGENT");
 
             assertThat(resp.getStatus()).isEqualTo("CLOSED");
+            // 验证负载 -1
+            assertThat(agent.getCurrentLoad()).isEqualTo(2);
+            verify(userMapper, atLeastOnce()).updateById(agent);
             verify(assignmentLogMapper).insert(any(AssignmentLog.class));
         }
 

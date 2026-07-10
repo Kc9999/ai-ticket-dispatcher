@@ -321,6 +321,16 @@ public class TicketService {
         ticket.setStatus(newStatus);
         ticketMapper.updateById(ticket);
 
+        // 工单关闭时，释放处理人负载
+        if ("CLOSED".equals(newStatus) && ticket.getAssigneeId() != null) {
+            User assignee = userMapper.selectById(ticket.getAssigneeId());
+            if (assignee != null && assignee.getCurrentLoad() != null && assignee.getCurrentLoad() > 0) {
+                assignee.setCurrentLoad(assignee.getCurrentLoad() - 1);
+                userMapper.updateById(assignee);
+                log.info("工单关闭，释放负载: assigneeId={}, newLoad={}", assignee.getId(), assignee.getCurrentLoad());
+            }
+        }
+
         // 记录到 assignment_logs
         AssignmentLog alog = new AssignmentLog();
         alog.setTicketId(ticket.getId());
