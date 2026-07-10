@@ -1,6 +1,6 @@
 # 智能工单分配系统 — 技术规格说明书
 
-> 版本: v1.1
+> 版本: v1.2
 > 最后更新: 2026-07-10
 
 ---
@@ -251,7 +251,42 @@ PUT /api/v1/tickets/{id}/reassign
 
 #### DELETE `/api/v1/tickets/{id}` — 删除工单
 
-### 4.3 用户 API（基础 CRUD）
+#### PUT `/api/v1/tickets/{id}/status` — 状态流转
+
+| Body 参数 | 类型 | 说明 |
+|-----------|------|------|
+| status | String | 目标状态: OPEN → IN_PROGRESS → RESOLVED → CLOSED |
+
+**状态机规则:** OPEN (→ IN_PROGRESS) → RESOLVED → CLOSED (终态)，不可逆序，不可跳过。
+
+#### GET `/api/v1/tickets/{id}/logs` — 工单操作日志
+
+返回按时间倒序的分配/状态变更历史。
+
+### 4.3 客服工作台 API
+
+#### GET `/api/v1/agents/me/stats` — 个人工作台统计
+
+返回当前登录客服的负载、评分、各状态工单计数、近 7 天新增数。
+
+**Response:**
+```json
+{
+  "userId": 2,
+  "userName": "李四",
+  "currentLoad": 3,
+  "rating": 4.8,
+  "overloaded": false,
+  "totalAssigned": 10,
+  "openCount": 2,
+  "inProgressCount": 3,
+  "resolvedCount": 4,
+  "closedCount": 1,
+  "recentAssigned": 5
+}
+```
+
+### 4.4 用户 API（基础 CRUD）
 
 #### POST `/api/v1/users`
 #### GET `/api/v1/users`
@@ -501,14 +536,14 @@ springdoc:
 ### 9.3 当前测试覆盖
 
 ```
-TicketServiceTest      — 27 tests, 全绿 (create 5 + findById 2 + findAll 2 + update 2
-                                       + delete 2 + reassign 2 + transition 10 + getLogs 2)
+TicketServiceTest      — 27 tests, 全绿
 UserServiceTest        — 10 tests, 全绿
-TicketAiServiceTest    —  6 tests, 全绿 (Mock ChatModel)
+TicketAiServiceTest    —  6 tests, 全绿
 AssignmentEngineTest   —  8 tests, 全绿
+AgentServiceTest       —  4 tests, 全绿
 TicketIntegrationTest  —  4 scenarios (需 Docker 环境)
 
-总计: 51 个单元测试全绿
+总计: 55 个单元测试全绿
 ```
 
 ---
@@ -650,11 +685,18 @@ POST /api/v1/tickets
 - ✅ 权限控制: 客服仅操作自己的工单，管理员可操作全部
 - ✅ TicketServiceTest: 12 个新增测试（10 transition + 2 getLogs），全部通过
 
-### 10.10 待实现
+### 10.10 子阶段 C — 个人工作台与客服闭环（v1.2 完成）
+
+- ✅ AgentStatsResponse DTO: 个人工作台统计数据结构
+- ✅ AgentService.getMyStats(): 按 assigneeId 聚合各状态工单计数 + 负载/评分/满载检测 + 近 7 日新增
+- ✅ AgentController: GET /api/v1/agents/me/stats
+- ✅ AgentServiceTest: 4 个单元测试（正常/满载/null 默认值/用户不存在），全部通过
+
+### 10.11 待实现
 
 - 处理人技能标签体系（按工单分类匹配专业领域）
 - 分配结果审核与手动重分配接口
-- 前端 Timeline 组件 + 列表状态按钮
+- 前端: 列表 Tab 切换（全部/我的/未分配）、个人负载卡片、Timeline 组件
 
 ---
 
