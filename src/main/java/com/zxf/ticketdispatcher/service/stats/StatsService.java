@@ -3,7 +3,9 @@ package com.zxf.ticketdispatcher.service.stats;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.zxf.ticketdispatcher.dto.response.StatsOverviewResponse;
+import com.zxf.ticketdispatcher.dto.response.AgentPerformanceResponse;
 import com.zxf.ticketdispatcher.dto.response.StatsOverviewResponse.AgentStatsItem;
+import com.zxf.ticketdispatcher.dto.response.AgentPerformanceResponse;
 import com.zxf.ticketdispatcher.dto.response.StatsOverviewResponse.DailyStatItem;
 import com.zxf.ticketdispatcher.dto.response.StatsOverviewResponse.StatusCountItem;
 import com.zxf.ticketdispatcher.entity.Ticket;
@@ -128,4 +130,53 @@ public class StatsService {
         log.debug("统计概览计算完成: total={}, aiAccuracy={}%", resp.getTotalTickets(), resp.getAiAccuracyRate());
         return resp;
     }
+
+
+    public List<AgentPerformanceResponse> getAgentPerformance() {
+        List<User> agents = userMapper.selectList(null);
+        if (agents == null) agents = List.of();
+
+        return agents.stream()
+                .filter(u -> u.getRole() != null && (u.getRole().equals("AGENT") || u.getRole().equals("ADMIN")))
+                .map(u -> {
+                    AgentPerformanceResponse r = new AgentPerformanceResponse();
+                    r.setUserId(u.getId());
+                    r.setUserName(u.getName());
+                    r.setCurrentLoad(u.getCurrentLoad() == null ? 0 : u.getCurrentLoad());
+                    r.setRating(u.getRating() == null ? 5.0 : u.getRating());
+
+                    // resolved + closed count
+                    r.setTotalResolved(ticketMapper.selectCount(
+                            new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<Ticket>()
+                                    .eq(Ticket::getAssigneeId, u.getId()).eq(Ticket::getStatus, "RESOLVED")));
+                    r.setTotalClosed(ticketMapper.selectCount(
+                            new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<Ticket>()
+                                    .eq(Ticket::getAssigneeId, u.getId()).eq(Ticket::getStatus, "CLOSED")));
+                    r.setOpenCount(ticketMapper.selectCount(
+                            new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<Ticket>()
+                                    .eq(Ticket::getAssigneeId, u.getId()).eq(Ticket::getStatus, "OPEN")));
+                    r.setInProgressCount(ticketMapper.selectCount(
+                            new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<Ticket>()
+                                    .eq(Ticket::getAssigneeId, u.getId()).eq(Ticket::getStatus, "IN_PROGRESS")));
+
+                    // category breakdown
+                    r.setBugCount(ticketMapper.selectCount(
+                            new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<Ticket>()
+                                    .eq(Ticket::getAssigneeId, u.getId()).eq(Ticket::getCategory, "BUG")));
+                    r.setFeatureCount(ticketMapper.selectCount(
+                            new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<Ticket>()
+                                    .eq(Ticket::getAssigneeId, u.getId()).eq(Ticket::getCategory, "FEATURE")));
+                    r.setTaskCount(ticketMapper.selectCount(
+                            new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<Ticket>()
+                                    .eq(Ticket::getAssigneeId, u.getId()).eq(Ticket::getCategory, "TASK")));
+                    r.setSupportCount(ticketMapper.selectCount(
+                            new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<Ticket>()
+                                    .eq(Ticket::getAssigneeId, u.getId()).eq(Ticket::getCategory, "SUPPORT")));
+
+                    r.setAvgResolutionHours(0); // simplified, would need timestamps from logs
+                    return r;
+                })
+                .toList();
+    }
 }
+

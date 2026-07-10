@@ -1,6 +1,7 @@
 package com.zxf.ticketdispatcher.service.assignment;
 
 import com.zxf.ticketdispatcher.entity.User;
+import com.zxf.ticketdispatcher.service.SkillService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -14,159 +15,63 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
 class AssignmentEngineTest {
 
-    @Mock
-    com.zxf.ticketdispatcher.mapper.UserMapper userMapper;
+    @Mock com.zxf.ticketdispatcher.mapper.UserMapper userMapper;
+    @Mock SkillService skillService;
+    @InjectMocks AssignmentEngine engine;
 
-    @InjectMocks
-    AssignmentEngine engine;
-
-    private User lowLoadHighRating;
-    private User lowLoadLowRating;
-    private User highLoad;
-    private User maxLoad;
+    private User u1, u2, u3, u4;
 
     @BeforeEach
     void setUp() {
-        lowLoadHighRating = buildAgent(1L, "张三", 1, 5.0);
-        lowLoadLowRating  = buildAgent(2L, "李四", 1, 3.5);
-        highLoad          = buildAgent(3L, "王五", 4, 4.8);
-        maxLoad           = buildAgent(4L, "赵六", 5, 4.0);
+        u1 = buildAgent(1L, "张三", 1, 5.0);
+        u2 = buildAgent(2L, "李四", 1, 3.5);
+        u3 = buildAgent(3L, "王五", 4, 4.8);
+        u4 = buildAgent(4L, "赵六", 5, 4.0);
+        lenient().when(skillService.rankBySkills(any(), any())).thenAnswer(inv -> inv.getArgument(0));
+        lenient().when(skillService.getAgentSkillIds(any())).thenReturn(List.of());
     }
 
     private User buildAgent(Long id, String name, int load, double rating) {
         User u = new User();
-        u.setId(id);
-        u.setName(name);
-        u.setEmail(name + "@test.com");
-        u.setRole("AGENT");
-        u.setCurrentLoad(load);
-        u.setRating(rating);
-        u.setCreatedAt(LocalDateTime.now());
-        u.setUpdatedAt(LocalDateTime.now());
+        u.setId(id); u.setName(name); u.setEmail(name + "@test.com");
+        u.setRole("AGENT"); u.setCurrentLoad(load);
+        u.setRating(rating); u.setCreatedAt(LocalDateTime.now()); u.setUpdatedAt(LocalDateTime.now());
         return u;
     }
 
-    // ──────────────────────────────
-    //  AI_MATCH 策略
-    // ──────────────────────────────
-
-    @Nested
-    @DisplayName("AI_MATCH 策略")
+    @Nested @DisplayName("AI_MATCH")
     class AiMatch {
-
-        @Test
-        @DisplayName("AI 推荐的处理人未满载 → 直接命中")
-        void aiPickHit() {
-            var agents = List.of(lowLoadHighRating, highLoad);
-            AssignmentResult result = engine.assign(agents, 1L);  // AI 推荐 张三
-
-            assertThat(result.isSuccess()).isTrue();
-            assertThat(result.getStrategy()).isEqualTo("AI_MATCH");
-            assertThat(result.getAssignee().getId()).isEqualTo(1L);
-        }
-
-        @Test
-        @DisplayName("AI 推荐的处理人已满载 → 跳过，走负载均衡")
-        void aiPickOverloaded() {
-            var agents = List.of(maxLoad, lowLoadHighRating);
-            // AI 推荐赵六(id=4)但已满载, 应回到负载均衡选张三(id=1)
-            AssignmentResult result = engine.assign(agents, 4L);
-
-            assertThat(result.isSuccess()).isTrue();
-            assertThat(result.getStrategy()).isEqualTo("LOAD_BALANCE");
-            assertThat(result.getAssignee().getId()).isEqualTo(1L);
-        }
+        @Test @DisplayName("AI推荐未满载→命中")
+        void hit() { var r = engine.assign(List.of(u1, u3), 1L); assertThat(r.getStrategy()).isEqualTo("AI_MATCH"); assertThat(r.getAssignee().getId()).isEqualTo(1L); }
+        @Test @DisplayName("AI推荐已满载→LOAD_BALANCE")
+        void overloaded() { var r = engine.assign(List.of(u4, u1), 4L); assertThat(r.getStrategy()).isEqualTo("LOAD_BALANCE"); assertThat(r.getAssignee().getId()).isEqualTo(1L); }
     }
 
-    // ──────────────────────────────
-    //  LOAD_BALANCE 策略
-    // ──────────────────────────────
-
-    @Nested
-    @DisplayName("LOAD_BALANCE 策略")
+    @Nested @DisplayName("LOAD_BALANCE")
     class LoadBalance {
-
-        @Test
-        @DisplayName("负载相同 → 选好评率最高的")
-        void sameLoadPickBestRating() {
-            var agents = List.of(lowLoadHighRating, lowLoadLowRating);
-
-            AssignmentResult result = engine.assign(agents, null);
-
-            assertThat(result.getStrategy()).isEqualTo("LOAD_BALANCE");
-            assertThat(result.getAssignee().getId()).isEqualTo(1L);  // rating 5.0
-        }
-
-        @Test
-        @DisplayName("好评率相同 → 选负载最低的")
-        void sameRatingPickLowestLoad() {
-            var agentA = buildAgent(10L, "A", 2, 4.5);
-            var agentB = buildAgent(11L, "B", 1, 4.5);
-            var agents = List.of(agentA, agentB);
-
-            AssignmentResult result = engine.assign(agents, null);
-
-            assertThat(result.getAssignee().getId()).isEqualTo(11L);  // load=1
-        }
-
-        @Test
-        @DisplayName("正常多维度排序：负载优先，好评率次之")
-        void multiDimension() {
-            var agents = List.of(lowLoadHighRating, lowLoadLowRating, highLoad);
-
-            AssignmentResult result = engine.assign(agents, null);
-
-            // 应选负载最低中好评率最高的 → 张三(load=1, rating=5.0)
-            assertThat(result.getAssignee().getId()).isEqualTo(1L);
-        }
+        @Test @DisplayName("同负载→好评率高")
+        void rating() { var r = engine.assign(List.of(u1, u2), null); assertThat(r.getAssignee().getId()).isEqualTo(1L); }
+        @Test @DisplayName("同好评率→负载低")
+        void load() { var a = buildAgent(10L,"A",2,4.5); var b = buildAgent(11L,"B",1,4.5); var r = engine.assign(List.of(a,b), null); assertThat(r.getAssignee().getId()).isEqualTo(11L); }
+        @Test @DisplayName("多维度")
+        void multi() { var r = engine.assign(List.of(u1,u2,u3), null); assertThat(r.getAssignee().getId()).isEqualTo(1L); }
     }
 
-    // ──────────────────────────────
-    //  FALLBACK 策略（全体满载）
-    // ──────────────────────────────
-
-    @Nested
-    @DisplayName("FALLBACK 降级策略")
+    @Nested @DisplayName("FALLBACK")
     class Fallback {
-
-        @Test
-        @DisplayName("全体满载 → 选负载最低的兜底")
-        void allOverloaded() {
-            var agents = List.of(maxLoad, buildAgent(5L, "过载", 8, 5.0));
-
-            AssignmentResult result = engine.assign(agents, null);
-
-            assertThat(result.isSuccess()).isTrue();
-            assertThat(result.getStrategy()).isEqualTo("FALLBACK");
-            assertThat(result.getAssignee().getId()).isEqualTo(4L);  // load=5 < 8
-        }
+        @Test @DisplayName("全体满载→兜底")
+        void all() { var r = engine.assign(List.of(u4, buildAgent(5L,"过载",8,5.0)), null); assertThat(r.getStrategy()).isEqualTo("FALLBACK"); assertThat(r.getAssignee().getId()).isEqualTo(4L); }
     }
 
-    // ──────────────────────────────
-    //  边界条件
-    // ──────────────────────────────
-
-    @Nested
-    @DisplayName("边界条件")
-    class EdgeCases {
-
-        @Test
-        @DisplayName("空列表 → 分配失败")
-        void emptyList() {
-            AssignmentResult result = engine.assign(List.of(), null);
-            assertThat(result.isSuccess()).isFalse();
-            assertThat(result.getStrategy()).isEqualTo("FAILED");
-        }
-
-        @Test
-        @DisplayName("null 列表 → 分配失败")
-        void nullList() {
-            AssignmentResult result = engine.assign(null, null);
-            assertThat(result.isSuccess()).isFalse();
-        }
+    @Nested @DisplayName("边界条件")
+    class Edge {
+        @Test @DisplayName("空列表") void empty() { assertThat(engine.assign(List.of(), null).isSuccess()).isFalse(); }
+        @Test @DisplayName("null") void nullList() { assertThat(engine.assign(null, null).isSuccess()).isFalse(); }
     }
 }

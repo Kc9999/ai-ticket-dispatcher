@@ -16,6 +16,7 @@ import com.zxf.ticketdispatcher.entity.AssignmentLog;
 import com.zxf.ticketdispatcher.mapper.AssignmentLogMapper;
 import com.zxf.ticketdispatcher.mapper.TicketMapper;
 import com.zxf.ticketdispatcher.mapper.UserMapper;
+import com.zxf.ticketdispatcher.service.ActivityLogService;
 import com.zxf.ticketdispatcher.service.ai.AiTicketSuggestion;
 import com.zxf.ticketdispatcher.service.ai.TicketAiService;
 import com.zxf.ticketdispatcher.service.assignment.AssignmentEngine;
@@ -61,6 +62,9 @@ class TicketServiceTest {
 
     @Mock
     AssignmentEngine assignmentEngine;
+
+    @Mock
+    ActivityLogService activityLogService;
 
     @InjectMocks
     TicketService ticketService;

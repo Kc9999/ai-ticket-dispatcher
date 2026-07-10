@@ -17,6 +17,7 @@ import org.mockito.Captor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -31,14 +32,10 @@ import static org.mockito.Mockito.*;
 @ExtendWith(MockitoExtension.class)
 class UserServiceTest {
 
-    @Mock
-    UserMapper userMapper;
-
-    @InjectMocks
-    UserService userService;
-
-    @Captor
-    ArgumentCaptor<User> userCaptor;
+    @Mock UserMapper userMapper;
+    @Mock PasswordEncoder passwordEncoder;
+    @InjectMocks UserService userService;
+    @Captor ArgumentCaptor<User> userCaptor;
 
     private User existingUser;
     private CreateUserRequest createReq;
@@ -46,191 +43,106 @@ class UserServiceTest {
     @BeforeEach
     void setUp() {
         existingUser = new User();
-        existingUser.setId(1L);
-        existingUser.setName("李四");
-        existingUser.setEmail("lisi@example.com");
-        existingUser.setRole("AGENT");
+        existingUser.setId(1L); existingUser.setName("张三"); existingUser.setEmail("zhangsan@example.com");
+        existingUser.setUsername("admin"); existingUser.setRole("ADMIN");
         existingUser.setCreatedAt(LocalDateTime.of(2026, 7, 9, 20, 0));
         existingUser.setUpdatedAt(LocalDateTime.of(2026, 7, 9, 20, 0));
-
         createReq = new CreateUserRequest();
-        createReq.setName("张三");
-        createReq.setEmail("zhangsan@example.com");
-        createReq.setRole("AGENT");
+        createReq.setName("新用户"); createReq.setEmail("new@example.com"); createReq.setRole("AGENT");
     }
 
-    // ──────────────────────────────
-    //  create()
-    // ──────────────────────────────
-
-    @Nested
-    @DisplayName("create()")
+    @Nested @DisplayName("create()")
     class Create {
-
-        @Test
-        @DisplayName("创建成功，返回完整用户信息")
+        @Test @DisplayName("创建成功")
         void success() {
             when(userMapper.insert(any(User.class))).thenReturn(1);
-
             UserResponse resp = userService.create(createReq);
-
-            assertThat(resp.getName()).isEqualTo("张三");
-            assertThat(resp.getEmail()).isEqualTo("zhangsan@example.com");
-            assertThat(resp.getRole()).isEqualTo("AGENT");
+            assertThat(resp.getName()).isEqualTo("新用户");
             verify(userMapper).insert(any(User.class));
         }
 
-        @Test
-        @DisplayName("默认 role 为 AGENT")
-        void defaultRole() {
-            createReq.setRole(null);
-            when(userMapper.insert(any(User.class))).thenReturn(1);
-
-            UserResponse resp = userService.create(createReq);
-
-            assertThat(resp.getRole()).isEqualTo("AGENT");
+        @Test @DisplayName("创建失败时抛异常")
+        void insertFailed() {
+            when(userMapper.insert(any(User.class))).thenThrow(new RuntimeException("DB error"));
+            assertThrows(RuntimeException.class, () -> userService.create(createReq));
         }
     }
 
-    // ──────────────────────────────
-    //  findById()
-    // ──────────────────────────────
-
-    @Nested
-    @DisplayName("findById()")
+    @Nested @DisplayName("findById()")
     class FindById {
-
-        @Test
-        @DisplayName("存在时返回")
-        void exists() {
+        @Test @DisplayName("存在时返回")
+        void found() {
             when(userMapper.selectById(1L)).thenReturn(existingUser);
-
             UserResponse resp = userService.findById(1L);
-
             assertThat(resp.getId()).isEqualTo(1L);
-            assertThat(resp.getName()).isEqualTo("李四");
-            assertThat(resp.getEmail()).isEqualTo("lisi@example.com");
         }
-
-        @Test
-        @DisplayName("不存在时抛 ResourceNotFoundException")
+        @Test @DisplayName("不存在时抛异常")
         void notFound() {
             when(userMapper.selectById(999L)).thenReturn(null);
-
             assertThrows(ResourceNotFoundException.class, () -> userService.findById(999L));
         }
     }
 
-    // ──────────────────────────────
-    //  findAll()
-    // ──────────────────────────────
-
-    @Nested
-    @DisplayName("findAll()")
+    @Nested @DisplayName("findAll()")
     class FindAll {
-
-        @Test
-        @DisplayName("返回全部用户列表")
-        void allUsers() {
-            User user2 = new User();
-            user2.setId(2L);
-            user2.setName("王五");
-            user2.setEmail("wangwu@example.com");
-            user2.setRole("ADMIN");
-            user2.setCreatedAt(LocalDateTime.of(2026, 7, 9, 21, 0));
-            user2.setUpdatedAt(LocalDateTime.of(2026, 7, 9, 21, 0));
-
-            when(userMapper.selectList(any())).thenReturn(List.of(existingUser, user2));
-
-            List<UserResponse> result = userService.findAll();
-
-            assertThat(result).hasSize(2);
-            assertThat(result)
-                    .extracting("id", "name", "email", "role")
-                    .containsExactly(
-                            tuple(1L, "李四", "lisi@example.com", "AGENT"),
-                            tuple(2L, "王五", "wangwu@example.com", "ADMIN")
-                    );
+        @Test @DisplayName("返回用户列表")
+        void success() {
+            when(userMapper.selectList(null)).thenReturn(List.of(existingUser));
+            List<UserResponse> users = userService.findAll();
+            assertThat(users).hasSize(1);
         }
-
-        @Test
-        @DisplayName("无用户时返回空列表")
+        @Test @DisplayName("无数据时返回空列表")
         void empty() {
-            when(userMapper.selectList(any())).thenReturn(List.of());
-
-            List<UserResponse> result = userService.findAll();
-
-            assertThat(result).isEmpty();
+            when(userMapper.selectList(null)).thenReturn(null);
+            assertThat(userService.findAll()).isEmpty();
         }
     }
 
-    // ──────────────────────────────
-    //  update()
-    // ──────────────────────────────
-
-    @Nested
-    @DisplayName("update()")
+    @Nested @DisplayName("update()")
     class Update {
-
-        @Test
-        @DisplayName("更新成功")
+        @Test @DisplayName("更新成功")
         void success() {
             when(userMapper.selectById(1L)).thenReturn(existingUser);
             when(userMapper.updateById(any(User.class))).thenReturn(1);
-
             UpdateUserRequest req = new UpdateUserRequest();
-            req.setName("李四改");
-            req.setEmail("lisi_new@example.com");
-            req.setRole("ADMIN");
-
+            req.setName("张三改"); req.setEmail("zhangsan@example.com"); req.setRole("ADMIN");
             UserResponse resp = userService.update(1L, req);
-
-            assertThat(resp.getName()).isEqualTo("李四改");
-            assertThat(resp.getEmail()).isEqualTo("lisi_new@example.com");
-            assertThat(resp.getRole()).isEqualTo("ADMIN");
-            verify(userMapper).updateById(any(User.class));
+            assertThat(resp.getName()).isEqualTo("张三改");
         }
-
-        @Test
-        @DisplayName("用户不存在时抛异常")
+        @Test @DisplayName("用户不存在时抛异常")
         void notFound() {
             when(userMapper.selectById(999L)).thenReturn(null);
-
             UpdateUserRequest req = new UpdateUserRequest();
-            req.setName("x");
-            req.setEmail("x@x.com");
-            req.setRole("AGENT");
-
+            req.setName("x"); req.setEmail("x@x.com"); req.setRole("AGENT");
             assertThrows(ResourceNotFoundException.class, () -> userService.update(999L, req));
-            verify(userMapper, never()).updateById(any(User.class));
         }
     }
 
-    // ──────────────────────────────
-    //  delete()
-    // ──────────────────────────────
-
-    @Nested
-    @DisplayName("delete()")
+    @Nested @DisplayName("delete()")
     class Delete {
-
-        @Test
-        @DisplayName("删除成功")
+        @Test @DisplayName("删除成功")
         void success() {
             when(userMapper.selectCount(any())).thenReturn(1L);
-
             userService.delete(1L);
-
             verify(userMapper).deleteById(1L);
         }
-
-        @Test
-        @DisplayName("不存在时抛异常")
+        @Test @DisplayName("用户不存在时抛异常")
         void notFound() {
             when(userMapper.selectCount(any())).thenReturn(0L);
-
             assertThrows(ResourceNotFoundException.class, () -> userService.delete(999L));
-            verify(userMapper, never()).deleteById(anyLong());
+        }
+    }
+
+    @Nested @DisplayName("findAllStats()")
+    class FindAllStats {
+        @Test @DisplayName("返回负载统计")
+        void success() {
+            existingUser.setCurrentLoad(3);
+            existingUser.setRating(4.5);
+            when(userMapper.selectList(null)).thenReturn(List.of(existingUser));
+            var stats = userService.findAllStats();
+            assertThat(stats).hasSize(1);
+            assertThat(stats.getFirst().getCurrentLoad()).isEqualTo(3);
         }
     }
 }

@@ -1,6 +1,8 @@
 package com.zxf.ticketdispatcher.controller;
 
+import com.zxf.ticketdispatcher.dto.response.AgentPerformanceResponse;
 import com.zxf.ticketdispatcher.dto.response.StatsOverviewResponse;
+import java.util.List;
 import com.zxf.ticketdispatcher.service.stats.StatsService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -24,5 +26,13 @@ public class StatsController {
     @GetMapping("/overview")
     public ResponseEntity<StatsOverviewResponse> overview() {
         return ResponseEntity.ok(statsService.getOverview());
+    }
+
+
+    @PreAuthorize("hasRole('ADMIN')")
+    @Operation(summary = "客服绩效统计")
+    @GetMapping("/agents")
+    public ResponseEntity<List<AgentPerformanceResponse>> agentPerformance() {
+        return ResponseEntity.ok(statsService.getAgentPerformance());
     }
 }

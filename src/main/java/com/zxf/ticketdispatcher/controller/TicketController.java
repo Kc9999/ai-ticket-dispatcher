@@ -11,6 +11,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.Authentication;
 
+import com.zxf.ticketdispatcher.dto.request.BatchAssignRequest;
 import com.zxf.ticketdispatcher.dto.request.CreateTicketRequest;
 import com.zxf.ticketdispatcher.dto.request.ReassignRequest;
 import com.zxf.ticketdispatcher.dto.request.StatusTransitionRequest;
@@ -129,6 +130,14 @@ public class TicketController {
     @GetMapping("/{id}/logs")
     public ResponseEntity<List<TicketLogResponse>> logs(@PathVariable Long id) {
         return ResponseEntity.ok(ticketService.getLogs(id));
+    }
+
+    @PreAuthorize("hasRole('ADMIN')")
+    @Operation(summary = "批量分配", description = "一次将多个工单分配给同一处理人")
+    @PutMapping("/batch-assign")
+    public ResponseEntity<Void> batchAssign(@Valid @RequestBody BatchAssignRequest request) {
+        ticketService.batchAssign(request);
+        return ResponseEntity.ok().build();
     }
 
     @PreAuthorize("hasRole('ADMIN')")

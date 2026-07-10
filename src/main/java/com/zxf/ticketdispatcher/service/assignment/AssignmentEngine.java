@@ -2,6 +2,7 @@ package com.zxf.ticketdispatcher.service.assignment;
 
 import com.zxf.ticketdispatcher.entity.User;
 import com.zxf.ticketdispatcher.mapper.UserMapper;
+import com.zxf.ticketdispatcher.service.SkillService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -26,6 +27,7 @@ import java.util.Optional;
 public class AssignmentEngine {
 
     private final UserMapper userMapper;
+    private final SkillService skillService;
 
     /** 负载满载阈值（含）。超过此值的处理人不再自动分配，除非全体满载。 */
     private static final int LOAD_THRESHOLD = 5;
@@ -62,9 +64,16 @@ public class AssignmentEngine {
             }
         }
 
-        // ── Step 3: 负载均衡排序 ──
-        if (!available.isEmpty()) {
-            User best = available.stream()
+        // ── Step 2.5: 技能匹配排序（排除 AI 未命中时仍按技能偏好排序）——
+        // 使用技能需求为 BUG→Java/前端, SUPPORT→用户系统, FEATURE→全栈
+        List<Long> preferredSkills = aiAssigneeId == null ? null : skillService.getAgentSkillIds(aiAssigneeId);
+        List<User> sorted = (preferredSkills != null && !preferredSkills.isEmpty())
+                ? skillService.rankBySkills(available, preferredSkills)
+                : skillService.rankBySkills(available, List.of());
+
+        // ── Step 3: 负载均衡排序（在技能排序结果上取最优）──
+        if (!sorted.isEmpty()) {
+            User best = sorted.stream()
                     .min(Comparator
                             .comparingInt((User u) -> u.getCurrentLoad() == null ? 999 : u.getCurrentLoad())
                             .thenComparing(Comparator

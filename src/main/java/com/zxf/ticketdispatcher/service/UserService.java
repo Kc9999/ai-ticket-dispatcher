@@ -9,6 +9,7 @@ import com.zxf.ticketdispatcher.entity.User;
 import com.zxf.ticketdispatcher.exception.ResourceNotFoundException;
 import com.zxf.ticketdispatcher.mapper.EntityMapper;
 import com.zxf.ticketdispatcher.mapper.UserMapper;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -22,6 +23,7 @@ import java.util.List;
 public class UserService {
 
     private final UserMapper userMapper;
+    private final PasswordEncoder passwordEncoder;
 
     @Transactional
     public UserResponse create(CreateUserRequest request) {
@@ -44,7 +46,7 @@ public class UserService {
 
     public List<UserResponse> findAll() {
         log.debug("查询所有用户");
-        List<UserResponse> users = userMapper.selectList(null).stream()
+        List<User> raw = userMapper.selectList(null); if (raw == null) return List.of(); List<UserResponse> users = raw.stream()
                 .map(EntityMapper::toResponse)
                 .toList();
         log.debug("用户列表查询完成: total={}", users.size());
@@ -60,6 +62,13 @@ public class UserService {
             throw new ResourceNotFoundException("User", id);
         }
         EntityMapper.updateEntity(user, request);
+        if (request.getUsername() != null && !request.getUsername().isBlank()) {
+            user.setUsername(request.getUsername());
+        }
+        if (request.getPassword() != null && !request.getPassword().isBlank()) {
+            user.setPasswordHash(passwordEncoder.encode(request.getPassword()));
+            log.info("用户密码已重置: id={}", id);
+        }
         userMapper.updateById(user);
         log.info("用户更新成功: id={}", id);
         return EntityMapper.toResponse(user);

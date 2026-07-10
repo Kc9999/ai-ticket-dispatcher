@@ -3,6 +3,7 @@ package com.zxf.ticketdispatcher.service;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.OrderItem;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.zxf.ticketdispatcher.dto.request.BatchAssignRequest;
 import com.zxf.ticketdispatcher.dto.request.CreateTicketRequest;
 import com.zxf.ticketdispatcher.dto.request.UpdateTicketRequest;
 import com.zxf.ticketdispatcher.dto.response.PagedResponse;
@@ -19,6 +20,7 @@ import com.zxf.ticketdispatcher.entity.AssignmentFeedback;
 import com.zxf.ticketdispatcher.dto.request.ReassignRequest;
 import com.zxf.ticketdispatcher.mapper.TicketMapper;
 import com.zxf.ticketdispatcher.mapper.UserMapper;
+import com.zxf.ticketdispatcher.service.ActivityLogService;
 import com.zxf.ticketdispatcher.service.ai.AiTicketSuggestion;
 import com.zxf.ticketdispatcher.service.ai.TicketAiService;
 import com.zxf.ticketdispatcher.service.assignment.AssignmentEngine;
@@ -41,6 +43,7 @@ public class TicketService {
     private final AssignmentFeedbackMapper assignmentFeedbackMapper;
     private final TicketAiService aiService;
     private final AssignmentEngine assignmentEngine;
+    private final ActivityLogService activityLogService;
 
     private void populateAssigneeName(Ticket ticket) {
         if (ticket != null && ticket.getAssigneeId() != null) {
@@ -102,6 +105,7 @@ public class TicketService {
 
         populateAssigneeName(ticket);
         populateAssignmentStrategy(ticket);
+        activityLogService.record(ticket.getId(), null, "CREATED", "手动创建，分配给 " + assignee.getName());
         log.info("工单创建成功 (手动分配): id={}, assignee={}", ticket.getId(), assignee.getName());
         return EntityMapper.toResponse(ticket);
     }
@@ -148,6 +152,7 @@ public class TicketService {
             ticketMapper.insert(ticket);
             populateAssigneeName(ticket);
         populateAssignmentStrategy(ticket);
+            activityLogService.record(ticket.getId(), null, "CREATED", "创建但未分配");
             log.info("工单创建成功 (未分配): id={}", ticket.getId());
             return EntityMapper.toResponse(ticket);
         }
@@ -172,6 +177,7 @@ public class TicketService {
 
         populateAssigneeName(ticket);
         populateAssignmentStrategy(ticket);
+        activityLogService.record(ticket.getId(), null, "CREATED", "AI 自动分配，策略 " + result.getStrategy());
         log.info("工单创建成功 (自动分配): id={}, assignee={}, strategy={}",
                 ticket.getId(), assignee.getName(), result.getStrategy());
         return EntityMapper.toResponse(ticket);
@@ -325,6 +331,7 @@ public class TicketService {
 
         populateAssigneeName(ticket);
         populateAssignmentStrategy(ticket);
+        activityLogService.record(ticket.getId(), userId, "STATUS_CHANGE", oldStatus + " -> " + newStatus);
         log.info("状态变更完成: id={}, {} -> {}", ticket.getId(), oldStatus, newStatus);
         return EntityMapper.toResponse(ticket);
     }
@@ -422,8 +429,30 @@ public class TicketService {
         populateAssigneeName(ticket);
         ticket.setAssigneeName(newAssignee.getName());
         ticket.setAssignmentStrategy("MANUAL_REASSIGN");
+        activityLogService.record(ticketId, null, "REASSIGN", "从 " + originalAssigneeId + " 转移到 " + newAssignee.getId());
         log.info("人工纠偏完成: ticketId={}, from={}, to={}, reason={}",
                 ticketId, originalAssigneeId, newAssignee.getId(), request.getReason());
         return EntityMapper.toResponse(ticket);
+    }
+
+/**
+     * 批量分配 — ADMIN 将一个或多个工单统一分配。
+     */
+    @Transactional
+    public void batchAssign(BatchAssignRequest request) {
+        User assignee = userMapper.selectById(request.getAssigneeId());
+        if (assignee == null) throw new ResourceNotFoundException("User", request.getAssigneeId());
+
+        for (Long ticketId : request.getTicketIds()) {
+            Ticket ticket = ticketMapper.selectById(ticketId);
+            if (ticket == null) {
+                log.warn("批量分配跳过不存在的工单: id={}", ticketId);
+                continue;
+            }
+            ticket.setAssigneeId(assignee.getId());
+            ticketMapper.updateById(ticket);
+            activityLogService.record(ticketId, null, "BATCH_ASSIGN", "批量分配给 " + assignee.getName());
+        }
+        log.info("批量分配完成: tickets={}, assignee={}", request.getTicketIds(), assignee.getName());
     }
 }
