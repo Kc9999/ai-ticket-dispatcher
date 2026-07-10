@@ -1,6 +1,6 @@
 # 智能工单分配系统 — 技术规格说明书
 
-> 版本: v1.2
+> 版本: v1.3
 > 最后更新: 2026-07-10
 
 ---
@@ -543,7 +543,7 @@ AssignmentEngineTest   —  8 tests, 全绿
 AgentServiceTest       —  4 tests, 全绿
 TicketIntegrationTest  —  4 scenarios (需 Docker 环境)
 
-总计: 55 个单元测试全绿
+总计: 57 个单元测试全绿
 ```
 
 ---
@@ -692,11 +692,23 @@ POST /api/v1/tickets
 - ✅ AgentController: GET /api/v1/agents/me/stats
 - ✅ AgentServiceTest: 4 个单元测试（正常/满载/null 默认值/用户不存在），全部通过
 
-### 10.11 待实现
+### 10.11 权限加固 + 前端完善（v1.3 完成）
+
+- ✅ TicketService.findAll() AGENT 数据范围限制: 无筛选时自动限定（自己的工单 + 未分配）
+- ✅ AGENT 试图查看其他客服工单 → 拒绝
+- ✅ TicketController.list() 注入 Authentication 传给 Service
+- ✅ 前端 api/agent.js: getMyStats() 对接 GET /api/v1/agents/me/stats
+- ✅ 前端 TicketList: Tab 切换（全部 / 我的工单 / 未分配）— ADMIN 只有全部
+- ✅ 前端 TicketList: 顶部个人统计卡片（负载/好评率/待处理数/近7日新增）
+- ✅ 前端 TicketList: 每行快捷操作按钮（开始处理→标记解决→关闭）
+- ✅ 前端: 自己的工单标题加粗 + 处理人标注"(我)"
+- ✅ 前端 App.jsx: 包裹 AntApp 支持 useApp() 消息提示
+
+### 10.12 待实现
 
 - 处理人技能标签体系（按工单分类匹配专业领域）
-- 分配结果审核与手动重分配接口
-- 前端: 列表 Tab 切换（全部/我的/未分配）、个人负载卡片、Timeline 组件
+- TicketDetail 页 Timeline 组件（调用 /{id}/logs）
+- 分配反馈数据的可视化分析
 
 ---
 

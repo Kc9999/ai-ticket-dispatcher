@@ -191,10 +191,11 @@ public class TicketService {
 
     public PagedResponse<TicketResponse> findAll(
             String status, String priority, String category,
-            Long assigneeId, String keyword, int pageNum, int size, String sort) {
+            Long assigneeId, String keyword, int pageNum, int size, String sort,
+            Long userId, String userRole) {
 
-        log.debug("查询工单列表: status={}, priority={}, category={}, assigneeId={}, keyword={}, page={}, size={}",
-                status, priority, category, assigneeId, keyword, pageNum, size);
+        log.debug("查询工单列表: status={}, priority={}, category={}, assigneeId={}, keyword={}, page={}, size={}, userId={}, role={}",
+                status, priority, category, assigneeId, keyword, pageNum, size, userId, userRole);
 
         // Build dynamic query
         LambdaQueryWrapper<Ticket> qw = new LambdaQueryWrapper<>();
@@ -202,6 +203,16 @@ public class TicketService {
         qw.eq(priority != null && !priority.isBlank(), Ticket::getPriority, priority);
         qw.eq(category != null && !category.isBlank(), Ticket::getCategory, category);
         qw.eq(assigneeId != null, Ticket::getAssigneeId, assigneeId);
+        // 非管理员: 自动限制数据范围（自己的工单 + 未分配工单）
+        if (!"ADMIN".equals(userRole)) {
+            if (assigneeId == null) {
+                qw.and(w -> w.eq(Ticket::getAssigneeId, userId).or().isNull(Ticket::getAssigneeId));
+            } else if (!assigneeId.equals(userId)) {
+                // 客服试图查询其他客服的工单且未指定自己 → 拒绝
+                throw new IllegalArgumentException("只能查看分配给您的工单或无处理人的工单");
+            }
+        }
+
         if (keyword != null && !keyword.isBlank()) {
             qw.apply("LOWER(title) LIKE LOWER({0})", "%" + keyword + "%");
         }

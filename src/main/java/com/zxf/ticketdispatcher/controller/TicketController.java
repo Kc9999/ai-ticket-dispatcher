@@ -9,6 +9,7 @@ import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.core.Authentication;
 
 import com.zxf.ticketdispatcher.dto.request.CreateTicketRequest;
 import com.zxf.ticketdispatcher.dto.request.ReassignRequest;
@@ -49,6 +50,7 @@ public class TicketController {
     @ApiResponse(responseCode = "200", description = "查询成功")
     @GetMapping
     public ResponseEntity<PagedResponse<TicketResponse>> list(
+            Authentication auth,
             @Parameter(description = "工单状态: OPEN / IN_PROGRESS / RESOLVED / CLOSED") @RequestParam(required = false) String status,
             @Parameter(description = "优先级: LOW / MEDIUM / HIGH / CRITICAL") @RequestParam(required = false) String priority,
             @Parameter(description = "分类: BUG / FEATURE / TASK / SUPPORT") @RequestParam(required = false) String category,
@@ -58,8 +60,12 @@ public class TicketController {
             @Parameter(description = "每页条数") @RequestParam(defaultValue = "20") int size,
             @Parameter(description = "排序: field,asc|desc（如 createdAt,desc）") @RequestParam(defaultValue = "createdAt,desc") String sort) {
 
+        Long userId = (Long) auth.getPrincipal();
+        String role = auth.getAuthorities().stream().findFirst()
+                .map(a -> a.getAuthority().replace("ROLE_", "")).orElse("AGENT");
+
         PagedResponse<TicketResponse> response = ticketService.findAll(
-                status, priority, category, assigneeId, keyword, page, size, sort);
+                status, priority, category, assigneeId, keyword, page, size, sort, userId, role);
         return ResponseEntity.ok(response);
     }
 

@@ -287,7 +287,7 @@ class TicketServiceTest {
             when(userMapper.selectById(2L)).thenReturn(agent);
 
             PagedResponse<TicketResponse> result = ticketService.findAll(
-                    null, null, null, null, null, 0, 20, "createdAt,desc");
+                    null, null, null, null, null, 0, 20, "createdAt,desc", 1L, "ADMIN");
 
             assertThat(result.getContent()).hasSize(1);
             assertThat(result.getTotalElements()).isEqualTo(1);
@@ -304,11 +304,38 @@ class TicketServiceTest {
             when(ticketMapper.selectCount(any())).thenReturn(0L);
 
             PagedResponse<TicketResponse> result = ticketService.findAll(
-                    null, null, null, null, "白屏", 0, 20, null);
+                    null, null, null, null, "白屏", 0, 20, null, 1L, "ADMIN");
 
             assertThat(result.getContent()).isEmpty();
             assertThat(result.getTotalElements()).isZero();
             verify(ticketMapper).selectCount(any());
+        }
+
+        @Test
+        @DisplayName("AGENT 无筛选时只能看自己的工单 + 未分配")
+        void agentDataScope() {
+            Page<Ticket> page = new Page<>(0, 20);
+            page.setRecords(List.of(existingTicket));
+            page.setTotal(1);
+            when(ticketMapper.selectPage(any(Page.class), any())).thenReturn(page);
+            when(ticketMapper.selectCount(any())).thenReturn(1L);
+            when(userMapper.selectById(2L)).thenReturn(agent);
+
+            PagedResponse<TicketResponse> result = ticketService.findAll(
+                    null, null, null, null, null, 0, 20, "createdAt,desc", 2L, "AGENT");
+
+            assertThat(result.getContent()).hasSize(1);
+            verify(ticketMapper).selectCount(any());
+        }
+
+        @Test
+        @DisplayName("AGENT 试图查其他客服的工单 → 拒绝")
+        void agentCannotQueryOther() {
+            assertThrows(IllegalArgumentException.class, () ->
+                ticketService.findAll(
+                        null, null, null, 3L, null, 0, 20, "createdAt,desc", 2L, "AGENT"));
+
+            verify(ticketMapper, never()).selectPage(any(Page.class), any());
         }
     }
 
