@@ -1,6 +1,6 @@
 # 智能工单分配系统 — 技术规格说明书
 
-> 版本: v0.9
+> 版本: v1.0
 > 最后更新: 2026-07-10
 
 ---
@@ -17,6 +17,8 @@
 - 引入 SDD（Specification-Driven Development）+ TDD（Test-Driven Development）方法论
 - 集成 SpringDoc OpenAPI 3.1.0，提供 Swagger UI 交互式文档
 - 建立完整的单元测试 + 集成测试体系
+- 引入 Spring Security + JWT 登录认证体系
+- 前端登录页 + 路由守卫 + 自动 Token 注入
 
 ---
 
@@ -31,6 +33,7 @@
 | 迁移工具   | Flyway                              | 社区版，手动 @Configuration 管理   |
 | AI 框架    | LangChain4j (OpenAI 兼容模式)      | 1.17.2 (langchain4j-open-ai)       |
 | LLM 服务   | 阿里百炼 DashScope (qwen-plus)     | OpenAI 兼容端点, API Key 环境变量   |
+| 认证框架  | Spring Security + JWT               | JJWT 0.12.6 (HS256)                |
 | API 文档   | SpringDoc OpenAPI                   | 3.0.3 (Swagger UI + /v3/api-docs)  |
 | 测试框架   | JUnit 5 + Mockito + AssertJ         | 单元测试 (Service 层)               |
 | 集成测试   | Testcontainers                      | 1.21.4 (容器化 PostgreSQL)          |
@@ -249,8 +252,14 @@ src/main/java/com/zxf/ticketdispatcher/
 │   ├── FlywayConfig.java                   -- 手动 Flyway + BeanFactoryPostProcessor
 │   ├── DatabaseMetaObjectHandler.java      -- MyBatis Plus 审计时间戳自动填充
 │   ├── DashScopeConfig.java                -- DashScope ChatModel bean (qwen-plus)
+│   ├── SecurityConfig.java                  -- Spring Security (BCrypt + JWT Filter + CORS)
+│   ├── UserPasswordInitializer.java         -- 首次启动自动初始化用户密码
 │   └── OpenApiConfig.java                  -- SpringDoc OpenAPI 元信息配置
+├── auth/
+│   ├── JwtUtil.java                      -- JWT 生成/解析 (JJWT HS256)
+│   └── JwtAuthFilter.java                -- JWT 认证过滤器
 ├── controller/
+│   ├── AuthController.java                -- 登录 (POST /login) / 当前用户 (GET /me)
 │   ├── RootController.java                  -- API 信息索引 (GET /)
 │   ├── TicketController.java               -- @Tag + @Operation 注解
 │   └── UserController.java                 -- @Tag + @Operation 注解
@@ -565,7 +574,20 @@ POST /api/v1/tickets
               └─ FALLBACK: 全员满载 → 选负载最低的兜底
 ```
 
-### 10.5 人工纠偏与反馈闭环（v0.7 实现）
+### 10.5 登录认证体系（v1.0 实现）
+
+- Spring Security: SecurityFilterChain + BCryptPasswordEncoder + CORS
+- JJWT 0.12.6: HS256 签名, 24h 过期
+- JwtAuthFilter: OncePerRequestFilter，从 Authorization header 提取 Token
+- AuthController: POST /api/v1/auth/login + GET /api/v1/auth/me
+- AuthService: 用户名密码验证 + JWT 生成
+- Flyway V6: users 表追加 username + password_hash 列
+- 前端 AuthContext: localStorage 存储 Token，自动注入请求头
+- 前端 LoginPage: 表单登录 + 错误提示 + 登录成功跳转
+- 前端 PrivateRoute: 未登录重定向到 /login
+- 前端 Layout: 右上角用户信息 + 退出登录
+
+### 10.6 人工纠偏与反馈闭环（v0.7 实现）
 
 - Flyway V5: assignment_feedback 反馈表
 - AssignmentFeedback 实体 + Mapper
@@ -596,7 +618,7 @@ POST /api/v1/tickets
 - P2: 前后端 .editorconfig 统一格式化
 - P2: StatsPage Skeleton 骨架屏加载
 
-### 10.8 待实现
+### 10.9 待实现
 
 - 处理人技能标签体系（按工单分类匹配专业领域）
 - 分配结果审核与手动重分配接口
