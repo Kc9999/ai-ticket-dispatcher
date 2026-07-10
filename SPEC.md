@@ -1,6 +1,6 @@
 # 智能工单分配系统 — 技术规格说明书
 
-> 版本: v0.7
+> 版本: v0.8
 > 最后更新: 2026-07-10
 
 ---
@@ -277,6 +277,7 @@ src/main/java/com/zxf/ticketdispatcher/
 │   └── ResourceNotFoundException.java
 ├── mapper/
 │   ├── EntityMapper.java                   -- Entity ↔ DTO 转换
+│   ├── AssignmentFeedbackMapper.java           -- 反馈表 Mapper
 │   ├── TicketMapper.java                   -- BaseMapper<Ticket>
 │   ├── UserMapper.java                     -- BaseMapper<User>
 │   └── AssignmentLogMapper.java            -- BaseMapper<AssignmentLog>
@@ -575,7 +576,14 @@ POST /api/v1/tickets
 - 前端工单详情页：标题可点击、详情展示分配信息、纠偏弹窗
 - 前端客服负载看板：卡片式可视化 + 满载告警 + 统计面板
 
-### 10.6 待实现
+### 10.6 数据统计看板（v0.8 实现）
+
+- ✅ StatsService + GET /api/v1/stats/overview: 系统统计概览
+- ✅ ECharts 可视化: AI 准确率仪表盘、策略分布饼图、状态分布饼图、负载柱状图、每日趋势折线图
+- ✅ 统计概要面板: 总工单/待处理/处理中/已解决/AI分配/人工纠偏
+- ✅ AgentCard 组件提取重构
+
+### 10.7 待实现
 
 - 处理人技能标签体系（按工单分类匹配专业领域）
 - 分配结果审核与手动重分配接口

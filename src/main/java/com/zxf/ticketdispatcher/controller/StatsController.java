@@ -1,0 +1,26 @@
+package com.zxf.ticketdispatcher.controller;
+
+import com.zxf.ticketdispatcher.dto.response.StatsOverviewResponse;
+import com.zxf.ticketdispatcher.service.stats.StatsService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+@Tag(name = "数据统计", description = "AI 分配准确率、处理人负载、工单趋势等统计指标")
+@RestController
+@RequestMapping("/api/v1/stats")
+@RequiredArgsConstructor
+public class StatsController {
+
+    private final StatsService statsService;
+
+    @Operation(summary = "统计概览", description = "返回 AI 分配准确率、负载分布、每日创建趋势、状态分布")
+    @GetMapping("/overview")
+    public ResponseEntity<StatsOverviewResponse> overview() {
+        return ResponseEntity.ok(statsService.getOverview());
+    }
+}
