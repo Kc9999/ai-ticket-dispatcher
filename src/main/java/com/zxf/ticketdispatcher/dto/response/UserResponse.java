@@ -21,6 +21,12 @@ public class UserResponse {
     private String username;
         @Schema(description = "角色: AGENT / ADMIN")
     private String role;
+
+    @Schema(description = "当前负载")
+    private Integer currentLoad;
+
+    @Schema(description = "好评率")
+    private Double rating;
         @Schema(description = "创建时间")
     private LocalDateTime createdAt;
         @Schema(description = "更新时间")

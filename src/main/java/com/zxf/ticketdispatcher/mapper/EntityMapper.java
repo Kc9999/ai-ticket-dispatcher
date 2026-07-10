@@ -85,6 +85,8 @@ public class EntityMapper {
         resp.setEmail(user.getEmail());
         resp.setUsername(user.getUsername());
         resp.setRole(user.getRole());
+        resp.setCurrentLoad(user.getCurrentLoad());
+        resp.setRating(user.getRating());
         resp.setCreatedAt(user.getCreatedAt());
         resp.setUpdatedAt(user.getUpdatedAt());
         return resp;
