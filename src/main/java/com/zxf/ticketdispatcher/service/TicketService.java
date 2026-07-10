@@ -11,8 +11,14 @@ import com.zxf.ticketdispatcher.entity.Ticket;
 import com.zxf.ticketdispatcher.entity.User;
 import com.zxf.ticketdispatcher.exception.ResourceNotFoundException;
 import com.zxf.ticketdispatcher.mapper.EntityMapper;
+import com.zxf.ticketdispatcher.entity.AssignmentLog;
+import com.zxf.ticketdispatcher.mapper.AssignmentLogMapper;
 import com.zxf.ticketdispatcher.mapper.TicketMapper;
 import com.zxf.ticketdispatcher.mapper.UserMapper;
+import com.zxf.ticketdispatcher.service.ai.AiTicketSuggestion;
+import com.zxf.ticketdispatcher.service.ai.TicketAiService;
+import com.zxf.ticketdispatcher.service.assignment.AssignmentEngine;
+import com.zxf.ticketdispatcher.service.assignment.AssignmentResult;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -27,6 +33,9 @@ public class TicketService {
 
     private final TicketMapper ticketMapper;
     private final UserMapper userMapper;
+    private final AssignmentLogMapper assignmentLogMapper;
+    private final TicketAiService aiService;
+    private final AssignmentEngine assignmentEngine;
 
     private void populateAssigneeName(Ticket ticket) {
         if (ticket != null && ticket.getAssigneeId() != null) {
@@ -43,17 +52,108 @@ public class TicketService {
                 request.getTitle(), request.getPriority(), request.getCategory(),
                 request.getCreatorName(), request.getAssigneeId());
 
+        // ── 手动指定模式：跳过 AI + 分配引擎 ──
+        if (request.getAssigneeId() != null) {
+            return createManual(request);
+        }
+
+        // ── 自动分配模式 ──
+        return createWithAutoAssignment(request);
+    }
+
+    /** 手动指定处理人（原有逻辑） */
+    private TicketResponse createManual(CreateTicketRequest request) {
+        User assignee = userMapper.selectById(request.getAssigneeId());
+        if (assignee == null) {
+            throw new ResourceNotFoundException("User", request.getAssigneeId());
+        }
+
+        Ticket ticket = EntityMapper.toEntity(request);
+        ticketMapper.insert(ticket);
+
+        // 更新负载
+        assignee.setCurrentLoad(assignee.getCurrentLoad() == null ? 1 : assignee.getCurrentLoad() + 1);
+        userMapper.updateById(assignee);
+
+        // 记录分配日志
+        AssignmentLog logEntry = new AssignmentLog();
+        logEntry.setTicketId(ticket.getId());
+        logEntry.setAssigneeId(assignee.getId());
+        logEntry.setStrategy("MANUAL");
+        logEntry.setReason("手动指定处理人: " + assignee.getName());
+        assignmentLogMapper.insert(logEntry);
+
+        populateAssigneeName(ticket);
+        log.info("工单创建成功 (手动分配): id={}, assignee={}", ticket.getId(), assignee.getName());
+        return EntityMapper.toResponse(ticket);
+    }
+
+    /** 自动分配：AI 分析 → 分配引擎 → 事务写入 */
+    private TicketResponse createWithAutoAssignment(CreateTicketRequest request) {
+        // 1. 构建临时 Ticket 用于 AI 分析
+        Ticket tempTicket = EntityMapper.toEntity(request);
+
+        // 2. AI 分析：优先级/分类建议（请求中没有时使用 AI 推荐值）
+        AiTicketSuggestion suggestion = aiService.suggest(tempTicket);
+        if (request.getPriority() == null) {
+            request.setPriority(suggestion.getPriority());
+        }
+        if (request.getCategory() == null) {
+            request.setCategory(suggestion.getCategory());
+        }
+        log.info("AI 建议: priority={}, category={}, reason={}",
+                suggestion.getPriority(), suggestion.getCategory(), suggestion.getReason());
+
+        // 3. 重新构建 Ticket（带上 AI 建议的字段）
         Ticket ticket = EntityMapper.toEntity(request);
 
-        if (request.getAssigneeId() != null) {
-            if (userMapper.selectById(request.getAssigneeId()) == null) {
-                throw new ResourceNotFoundException("User", request.getAssigneeId());
+        // 4. 获取候选处理人列表（仅拉取一次全量，既给 AI 推荐也供分配引擎用）
+        var agents = assignmentEngine.fetchAgents();
+        Long aiAssigneeId = null;
+        if (agents != null && !agents.isEmpty()) {
+            try {
+                var aiPick = aiService.suggestAssignee(tempTicket, agents);
+                if (aiPick != null) {
+                    aiAssigneeId = aiPick.getId();
+                    log.info("AI 推荐处理人: id={}, name={}", aiPick.getId(), aiPick.getName());
+                }
+            } catch (Exception e) {
+                log.warn("AI 处理人推荐失败，降级为负载均衡: {}", e.getMessage());
             }
         }
 
+        // 5. 分配引擎执行
+        AssignmentResult result = assignmentEngine.assign(agents, aiAssigneeId);
+        if (!result.isSuccess()) {
+            log.warn("分配引擎失败，工单不指定处理人");
+            // 分配失败时仍然创建工单，但不指定处理人
+            ticketMapper.insert(ticket);
+            populateAssigneeName(ticket);
+            log.info("工单创建成功 (未分配): id={}", ticket.getId());
+            return EntityMapper.toResponse(ticket);
+        }
+
+        User assignee = result.getAssignee();
+        ticket.setAssigneeId(assignee.getId());
+
+        // 5. 事务内核心写入
         ticketMapper.insert(ticket);
+
+        // 更新处理人负载
+        assignee.setCurrentLoad(assignee.getCurrentLoad() == null ? 1 : assignee.getCurrentLoad() + 1);
+        userMapper.updateById(assignee);
+
+        // 记录分配日志
+        AssignmentLog logEntry = new AssignmentLog();
+        logEntry.setTicketId(ticket.getId());
+        logEntry.setAssigneeId(assignee.getId());
+        logEntry.setStrategy(result.getStrategy());
+        logEntry.setReason(result.getReason());
+        assignmentLogMapper.insert(logEntry);
+
         populateAssigneeName(ticket);
-        log.info("工单创建成功: id={}", ticket.getId());
+        log.info("工单创建成功 (自动分配): id={}, assignee={}, strategy={}",
+                ticket.getId(), assignee.getName(), result.getStrategy());
         return EntityMapper.toResponse(ticket);
     }
 

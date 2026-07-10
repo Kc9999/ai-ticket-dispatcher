@@ -9,8 +9,14 @@ import com.zxf.ticketdispatcher.dto.response.TicketResponse;
 import com.zxf.ticketdispatcher.entity.Ticket;
 import com.zxf.ticketdispatcher.entity.User;
 import com.zxf.ticketdispatcher.exception.ResourceNotFoundException;
+import com.zxf.ticketdispatcher.entity.AssignmentLog;
+import com.zxf.ticketdispatcher.mapper.AssignmentLogMapper;
 import com.zxf.ticketdispatcher.mapper.TicketMapper;
 import com.zxf.ticketdispatcher.mapper.UserMapper;
+import com.zxf.ticketdispatcher.service.ai.AiTicketSuggestion;
+import com.zxf.ticketdispatcher.service.ai.TicketAiService;
+import com.zxf.ticketdispatcher.service.assignment.AssignmentEngine;
+import com.zxf.ticketdispatcher.service.assignment.AssignmentResult;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -41,6 +47,15 @@ class TicketServiceTest {
     @Mock
     UserMapper userMapper;
 
+    @Mock
+    AssignmentLogMapper assignmentLogMapper;
+
+    @Mock
+    TicketAiService aiService;
+
+    @Mock
+    AssignmentEngine assignmentEngine;
+
     @InjectMocks
     TicketService ticketService;
 
@@ -58,6 +73,8 @@ class TicketServiceTest {
         agent.setName("李四");
         agent.setEmail("lisi@example.com");
         agent.setRole("AGENT");
+        agent.setCurrentLoad(0);
+        agent.setRating(5.0);
         agent.setCreatedAt(LocalDateTime.of(2026, 7, 9, 20, 0));
         agent.setUpdatedAt(LocalDateTime.of(2026, 7, 9, 20, 0));
 
@@ -83,52 +100,134 @@ class TicketServiceTest {
     }
 
     // ──────────────────────────────
-    //  create()
+    //  create() — 手动指定模式
     // ──────────────────────────────
 
     @Nested
     @DisplayName("create()")
     class Create {
 
-        @Test
-        @DisplayName("无处理人时创建成功")
-        void noAssignee() {
-            when(ticketMapper.insert(any(Ticket.class))).thenReturn(1);
+        @Nested
+        @DisplayName("手动指定模式 (assigneeId != null)")
+        class Manual {
 
-            TicketResponse resp = ticketService.create(createReq);
+            @Test
+            @DisplayName("手动指定处理人时创建成功，写入负载和日志")
+            void withAssignee() {
+                createReq.setAssigneeId(2L);
+                when(userMapper.selectById(2L)).thenReturn(agent);
+                when(ticketMapper.insert(any(Ticket.class))).thenReturn(1);
+                when(assignmentLogMapper.insert((AssignmentLog) any())).thenReturn(1);
 
-            assertThat(resp.getTitle()).isEqualTo("新增导出功能");
-            assertThat(resp.getStatus()).isEqualTo("OPEN");
-            assertThat(resp.getPriority()).isEqualTo("MEDIUM");
-            assertThat(resp.getCategory()).isEqualTo("FEATURE");
-            assertThat(resp.getAssigneeId()).isNull();
-            verify(ticketMapper).insert(any(Ticket.class));
-            verifyNoInteractions(userMapper);
+                TicketResponse resp = ticketService.create(createReq);
+
+                assertThat(resp.getTitle()).isEqualTo("新增导出功能");
+                assertThat(resp.getAssigneeId()).isEqualTo(2L);
+                assertThat(resp.getAssigneeName()).isEqualTo("李四");
+                // 负载更新
+                assertThat(agent.getCurrentLoad()).isEqualTo(1);
+                verify(userMapper).updateById(agent);
+                // 分配日志
+                verify(assignmentLogMapper).insert((AssignmentLog) any());
+            }
+
+            @Test
+            @DisplayName("指定处理人不存在时抛异常")
+            void assigneeNotFound() {
+                createReq.setAssigneeId(999L);
+                when(userMapper.selectById(999L)).thenReturn(null);
+
+                assertThrows(ResourceNotFoundException.class, () -> ticketService.create(createReq));
+                verify(ticketMapper, never()).insert(any(Ticket.class));
+            }
         }
 
-        @Test
-        @DisplayName("有处理人时创建成功")
-        void withAssignee() {
-            createReq.setAssigneeId(2L);
-            when(userMapper.selectById(2L)).thenReturn(agent);
-            when(ticketMapper.insert(any(Ticket.class))).thenReturn(1);
+        @Nested
+        @DisplayName("自动分配模式 (assigneeId == null)")
+        class Auto {
 
-            TicketResponse resp = ticketService.create(createReq);
+            @Test
+            @DisplayName("AI 建议 + 分配引擎 LOAD_BALANCE 成功")
+            void loadBalance() {
+                // 清空请求中的 priority/category，让 AI 建议覆盖
+                createReq.setPriority(null);
+                createReq.setCategory(null);
 
-            assertThat(resp.getTitle()).isEqualTo("新增导出功能");
-            assertThat(resp.getAssigneeId()).isEqualTo(2L);
-            assertThat(resp.getAssigneeName()).isEqualTo("李四");
-            verify(userMapper, times(2)).selectById(2L);
-        }
+                // AI 建议
+                var suggestion = AiTicketSuggestion.fallback();
+                suggestion.setPriority("HIGH");
+                suggestion.setCategory("BUG");
+                when(aiService.suggest(any(Ticket.class))).thenReturn(suggestion);
 
-        @Test
-        @DisplayName("处理人不存在时抛异常")
-        void assigneeNotFound() {
-            createReq.setAssigneeId(999L);
-            when(userMapper.selectById(999L)).thenReturn(null);
+                // 候选处理人
+                when(assignmentEngine.fetchAgents()).thenReturn(List.of(agent));
+                // AI 推荐处理人（无匹配 → null）
+                when(aiService.suggestAssignee(any(Ticket.class), anyList())).thenReturn(null);
 
-            assertThrows(ResourceNotFoundException.class, () -> ticketService.create(createReq));
-            verify(ticketMapper, never()).insert(any(Ticket.class));
+                // 分配引擎：负载均衡
+                var result = AssignmentResult.success(agent, "LOAD_BALANCE", "负载低");
+                when(assignmentEngine.assign(anyList(), eq(null))).thenReturn(result);
+
+                when(userMapper.selectById(2L)).thenReturn(agent);
+                when(userMapper.selectById(2L)).thenReturn(agent);
+                when(ticketMapper.insert(any(Ticket.class))).thenReturn(1);
+                when(assignmentLogMapper.insert((AssignmentLog) any())).thenReturn(1);
+
+                TicketResponse resp = ticketService.create(createReq);
+
+                assertThat(resp.getAssigneeId()).isEqualTo(2L);
+                assertThat(resp.getAssigneeName()).isEqualTo("李四");
+                assertThat(resp.getPriority()).isEqualTo("HIGH");
+                assertThat(resp.getCategory()).isEqualTo("BUG");
+                assertThat(agent.getCurrentLoad()).isEqualTo(1);
+                verify(userMapper).updateById(agent);
+                verify(assignmentLogMapper).insert((AssignmentLog) any());
+            }
+
+            @Test
+            @DisplayName("AI 推荐命中 → AI_MATCH 策略")
+            void aiMatch() {
+                var suggestion = AiTicketSuggestion.fallback();
+                when(aiService.suggest(any(Ticket.class))).thenReturn(suggestion);
+
+                when(assignmentEngine.fetchAgents()).thenReturn(List.of(agent));
+                var aiPick = new com.zxf.ticketdispatcher.dto.response.UserResponse();
+                aiPick.setId(2L);
+                aiPick.setName("李四");
+                when(aiService.suggestAssignee(any(Ticket.class), anyList())).thenReturn(aiPick);
+
+                var result = AssignmentResult.success(agent, "AI_MATCH", "AI 推荐");
+                when(assignmentEngine.assign(anyList(), eq(2L))).thenReturn(result);
+
+                when(userMapper.selectById(2L)).thenReturn(agent);
+                when(userMapper.selectById(2L)).thenReturn(agent);
+                when(ticketMapper.insert(any(Ticket.class))).thenReturn(1);
+                when(assignmentLogMapper.insert((AssignmentLog) any())).thenReturn(1);
+
+                TicketResponse resp = ticketService.create(createReq);
+
+                assertThat(resp.getAssigneeId()).isEqualTo(2L);
+                assertThat(resp.getAssigneeName()).isEqualTo("李四");
+                verify(assignmentLogMapper).insert((AssignmentLog) any());
+            }
+
+            @Test
+            @DisplayName("分配引擎失败时仍创建工单（无处理人）")
+            void allocationFailed() {
+                var suggestion = AiTicketSuggestion.fallback();
+                when(aiService.suggest(any(Ticket.class))).thenReturn(suggestion);
+                when(assignmentEngine.fetchAgents()).thenReturn(List.of());
+                when(assignmentEngine.assign(anyList(), any())).thenReturn(
+                        AssignmentResult.fallback("无可用"));
+
+                when(ticketMapper.insert(any(Ticket.class))).thenReturn(1);
+
+                TicketResponse resp = ticketService.create(createReq);
+
+                assertThat(resp.getAssigneeId()).isNull();
+                verify(ticketMapper).insert(any(Ticket.class));
+                verify(assignmentLogMapper, never()).insert((AssignmentLog) any());
+            }
         }
     }
 

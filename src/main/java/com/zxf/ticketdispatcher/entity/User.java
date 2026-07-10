@@ -27,6 +27,12 @@ public class User {
     @TableField
     private String role;
 
+    @TableField("current_load")
+    private Integer currentLoad;
+
+    @TableField
+    private Double rating;
+
     @TableField(fill = FieldFill.INSERT)
     private LocalDateTime createdAt;
 

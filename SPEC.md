@@ -1,6 +1,6 @@
 # 智能工单分配系统 — 技术规格说明书
 
-> 版本: v0.4
+> 版本: v0.5
 > 最后更新: 2026-07-10
 
 ---
@@ -84,7 +84,33 @@ CREATE INDEX idx_tickets_assignee   ON tickets (assignee_id);
 CREATE INDEX idx_tickets_created_at ON tickets (created_at DESC);
 ```
 
-### 3.4 Flyway 迁移脚本
+### 3.4 users 表 — 能力字段（V4 新增）
+
+```sql
+ALTER TABLE users
+    ADD COLUMN IF NOT EXISTS current_load INTEGER NOT NULL DEFAULT 0,
+    ADD COLUMN IF NOT EXISTS rating      NUMERIC(3,2) NOT NULL DEFAULT 5.0;
+```
+
+| 字段         | 类型          | 说明                  |
+|-------------|--------------|----------------------|
+| current_load | INTEGER      | 当前待处理工单数      |
+| rating      | NUMERIC(3,2) | 好评率 (0.00 ~ 5.00) |
+
+### 3.5 assignment_logs 表（V4 新增）
+
+```sql
+CREATE TABLE assignment_logs (
+    id           BIGSERIAL    PRIMARY KEY,
+    ticket_id    BIGINT       NOT NULL REFERENCES tickets(id),
+    assignee_id  BIGINT       REFERENCES users(id),
+    strategy     VARCHAR(32)  NOT NULL DEFAULT 'AI_MATCH',
+    reason       TEXT,
+    created_at   TIMESTAMP    NOT NULL DEFAULT NOW()
+);
+```
+
+### 3.6 Flyway 迁移脚本
 
 ```
 src/main/resources/db/migration/
@@ -204,7 +230,8 @@ src/main/java/com/zxf/ticketdispatcher/
 │       └── PagedResponse.java
 ├── entity/
 │   ├── Ticket.java                         -- @TableName, @TableId, @TableField
-│   └── User.java
+│   ├── User.java                           -- 含 currentLoad / rating 字段
+│   └── AssignmentLog.java                  -- 分配日志实体
 ├── enums/
 │   ├── TicketStatus.java
 │   ├── TicketPriority.java
@@ -215,7 +242,8 @@ src/main/java/com/zxf/ticketdispatcher/
 ├── mapper/
 │   ├── EntityMapper.java                   -- Entity ↔ DTO 转换
 │   ├── TicketMapper.java                   -- BaseMapper<Ticket>
-│   └── UserMapper.java                     -- BaseMapper<User>
+│   ├── UserMapper.java                     -- BaseMapper<User>
+│   └── AssignmentLogMapper.java            -- BaseMapper<AssignmentLog>
 └── service/
     ├── TicketService.java                  -- LambdaQueryWrapper 动态查询 + Page 分页
     ├── UserService.java
@@ -236,8 +264,12 @@ src/main/resources/
 ```
 src/test/java/com/zxf/ticketdispatcher/
 ├── service/
-│   ├── TicketServiceTest.java               -- 11 个单元测试（Mockito）
-│   └── UserServiceTest.java                 -- 10 个单元测试（Mockito）
+│   ├── TicketServiceTest.java               -- 13 个单元测试 (手动分配 + 自动分配三条路径)
+│   ├── UserServiceTest.java                 -- 10 个单元测试
+│   ├── ai/
+│   │   └── TicketAiServiceTest.java         -- 6 个单元测试 (Mock ChatModel)
+│   └── assignment/
+│       └── AssignmentEngineTest.java        -- 8 个单元测试 (AI_MATCH / LOAD_BALANCE / FALLBACK / 边界)
 └── integration/
     └── TicketIntegrationTest.java           -- Testcontainers 端到端集成测试
 
@@ -437,13 +469,39 @@ TicketIntegrationTest  —  4 scenarios (需 Docker 环境)
 - 输出: 推荐的处理人（含姓名和角色）
 - 推荐维度: 工单紧急程度、处理人角色、领域匹配
 
-### 10.3 待实现
+### 10.3 已实现（v0.5）
 
-- AI 分配 Controller 端点（`POST /api/v1/ai/suggest` 等）
-- 处理人技能标签体系
-- 负载均衡权重分配
-- 分配结果审核与手动重分配
-- 工单流转日志 / 操作记录
+- ✅ Flyway V4: users 表加 current_load / rating 字段，新建 assignment_logs 表
+- ✅ AssignmentEngine: 三级分配策略（AI_MATCH → LOAD_BALANCE → FALLBACK）
+- ✅ AssignmentResult: 分配结果封装（处理人 + 策略 + 理由）
+- ✅ TicketService.create() 改造: 自动分配链路 — AI 分析 → 分配引擎 → @Transactional 事务写入（工单 + 负载 + 日志）
+- ✅ AssignmentEngineTest: 8 个单元测试覆盖全部策略和边界条件
+- ✅ TicketServiceTest.create(): 5 个 create 测试（手动 2 + 自动 3）
+
+### 10.4 分配引擎算法
+
+```
+POST /api/v1/tickets
+  │
+  ├─ assigneeId != null → 手动模式（原有逻辑 + 负载+1 + 日志）
+  │
+  └─ assigneeId == null → 自动模式
+        │
+        ├─ AI 分析: suggest(priority, category)
+        ├─ AI 推荐: suggestAssignee(ticket, agents)
+        │
+        └─ AssignmentEngine.assign(agents, aiAssigneeId)
+              │
+              ├─ AI_MATCH: AI 推荐的人未满载 → 直接命中
+              ├─ LOAD_BALANCE: 未满载的人中按负载升序 + 好评率降序
+              └─ FALLBACK: 全员满载 → 选负载最低的兜底
+```
+
+### 10.5 待实现
+
+- 处理人技能标签体系（按工单分类匹配专业领域）
+- 分配结果审核与手动重分配接口
+- 工单流转日志 / 全生命周期追踪
 
 ---
 
