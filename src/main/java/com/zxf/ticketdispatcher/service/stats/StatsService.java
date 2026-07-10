@@ -90,7 +90,7 @@ public class StatsService {
         List<User> agents = userMapper.selectList(null);
         if (agents == null) agents = List.of();
         resp.setAgentLoadDistribution(agents.stream()
-                .filter(u -> u.getRole() != null)
+                .filter(u -> u.getRole() != null && !"ADMIN".equals(u.getRole()))
                 .map(u -> {
                     var item = new AgentStatsItem();
                     item.setName(u.getName());
