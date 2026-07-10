@@ -1,6 +1,6 @@
 # 智能工单分配系统 — 技术规格说明书
 
-> 版本: v0.5
+> 版本: v0.6
 > 最后更新: 2026-07-10
 
 ---
@@ -158,6 +158,7 @@ src/main/resources/db/migration/
   "creatorName": "张三",
   "assigneeId": 2,
   "assigneeName": "李四",
+  "assignmentStrategy": "AI_MATCH",
   "createdAt": "2026-07-09T20:00:00",
   "updatedAt": "2026-07-09T20:00:00"
 }
@@ -478,7 +479,18 @@ TicketIntegrationTest  —  4 scenarios (需 Docker 环境)
 - ✅ AssignmentEngineTest: 8 个单元测试覆盖全部策略和边界条件
 - ✅ TicketServiceTest.create(): 5 个 create 测试（手动 2 + 自动 3）
 
-### 10.4 分配引擎算法
+### 10.4 分配策略追踪
+
+工单创建时，分配引擎的策略（AI_MATCH / LOAD_BALANCE / FALLBACK / MANUAL）被写入 `assignment_logs` 表。
+查询工单时，`TicketService.populateAssignmentStrategy()` 从该表最后一条日志回填 `assignmentStrategy` 到工单响应中。
+前端据此展示 🧠 AI 自动分配图标：
+
+```
+assignmentStrategy && assignmentStrategy !== "MANUAL"
+  → 显示 AI 图标
+```
+
+### 10.5 分配引擎算法
 
 ```
 POST /api/v1/tickets

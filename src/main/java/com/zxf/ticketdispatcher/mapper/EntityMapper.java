@@ -54,6 +54,7 @@ public class EntityMapper {
         resp.setCreatorName(ticket.getCreatorName());
         resp.setAssigneeId(ticket.getAssigneeId());
         resp.setAssigneeName(ticket.getAssigneeName());
+        resp.setAssignmentStrategy(ticket.getAssignmentStrategy());
         resp.setCreatedAt(ticket.getCreatedAt());
         resp.setUpdatedAt(ticket.getUpdatedAt());
         return resp;

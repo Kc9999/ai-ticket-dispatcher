@@ -46,6 +46,18 @@ public class TicketService {
         }
     }
 
+    private void populateAssignmentStrategy(Ticket ticket) {
+        if (ticket == null || ticket.getId() == null) return;
+        var wrapper = new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<AssignmentLog>()
+                .eq(AssignmentLog::getTicketId, ticket.getId())
+                .orderByDesc(AssignmentLog::getCreatedAt)
+                .last("LIMIT 1");
+        var logEntry = assignmentLogMapper.selectOne(wrapper);
+        if (logEntry != null) {
+            ticket.setAssignmentStrategy(logEntry.getStrategy());
+        }
+    }
+
     @Transactional
     public TicketResponse create(CreateTicketRequest request) {
         log.info("创建工单: title={}, priority={}, category={}, creatorName={}, assigneeId={}",
@@ -84,6 +96,7 @@ public class TicketService {
         assignmentLogMapper.insert(logEntry);
 
         populateAssigneeName(ticket);
+        populateAssignmentStrategy(ticket);
         log.info("工单创建成功 (手动分配): id={}, assignee={}", ticket.getId(), assignee.getName());
         return EntityMapper.toResponse(ticket);
     }
@@ -129,6 +142,7 @@ public class TicketService {
             // 分配失败时仍然创建工单，但不指定处理人
             ticketMapper.insert(ticket);
             populateAssigneeName(ticket);
+        populateAssignmentStrategy(ticket);
             log.info("工单创建成功 (未分配): id={}", ticket.getId());
             return EntityMapper.toResponse(ticket);
         }
@@ -152,6 +166,7 @@ public class TicketService {
         assignmentLogMapper.insert(logEntry);
 
         populateAssigneeName(ticket);
+        populateAssignmentStrategy(ticket);
         log.info("工单创建成功 (自动分配): id={}, assignee={}, strategy={}",
                 ticket.getId(), assignee.getName(), result.getStrategy());
         return EntityMapper.toResponse(ticket);
@@ -165,6 +180,7 @@ public class TicketService {
             throw new ResourceNotFoundException("Ticket", id);
         }
         populateAssigneeName(ticket);
+        populateAssignmentStrategy(ticket);
         return EntityMapper.toResponse(ticket);
     }
 
@@ -202,7 +218,7 @@ public class TicketService {
         pageResult.setTotal(ticketMapper.selectCount(qw));
 
         // Populate assignee names
-        pageResult.getRecords().forEach(this::populateAssigneeName);
+        pageResult.getRecords().forEach(t -> { populateAssigneeName(t); populateAssignmentStrategy(t); });
 
         List<TicketResponse> content = pageResult.getRecords().stream()
                 .map(EntityMapper::toResponse)

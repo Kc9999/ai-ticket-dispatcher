@@ -29,6 +29,9 @@ public class TicketResponse {
     private Long assigneeId;
         @Schema(description = "处理人姓名（非持久化字段）")
     private String assigneeName;
+
+    @Schema(description = "分配策略: AI_MATCH / LOAD_BALANCE / FALLBACK / MANUAL")
+    private String assignmentStrategy;
         @Schema(description = "创建时间")
     private LocalDateTime createdAt;
         @Schema(description = "更新时间")

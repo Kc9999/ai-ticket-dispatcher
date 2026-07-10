@@ -41,6 +41,9 @@ public class Ticket {
 
     @TableField(exist = false)
     private String assigneeName;
+    @TableField(exist = false)
+    private String assignmentStrategy;
+
 
     @TableField(fill = FieldFill.INSERT)
     private LocalDateTime createdAt;
