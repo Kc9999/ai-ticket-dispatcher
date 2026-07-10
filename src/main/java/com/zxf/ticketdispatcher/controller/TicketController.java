@@ -7,6 +7,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import org.springframework.security.access.prepost.PreAuthorize;
 
 import com.zxf.ticketdispatcher.dto.request.CreateTicketRequest;
 import com.zxf.ticketdispatcher.dto.request.ReassignRequest;
@@ -83,6 +84,7 @@ public class TicketController {
         return ResponseEntity.ok(response);
     }
 
+    @PreAuthorize("hasRole('ADMIN')")
     @Operation(summary = "人工纠偏", description = "重新分配工单处理人，记录反馈数据")
     @ApiResponses({
         @ApiResponse(responseCode = "200", description = "纠偏成功"),
@@ -96,6 +98,7 @@ public class TicketController {
         return ResponseEntity.ok(response);
     }
 
+    @PreAuthorize("hasRole('ADMIN')")
     @Operation(summary = "删除工单")
     @ApiResponses({
         @ApiResponse(responseCode = "204", description = "删除成功"),
