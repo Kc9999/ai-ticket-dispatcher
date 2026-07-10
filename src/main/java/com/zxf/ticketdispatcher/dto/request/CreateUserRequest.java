@@ -10,7 +10,7 @@ import lombok.Setter;
 @Setter
 public class CreateUserRequest {
 
-    @NotBlank(message = "用户名不能为空")
+    @NotBlank(message = "姓名不能为空")
         @Schema(description = "用户姓名", requiredMode = Schema.RequiredMode.REQUIRED)
     private String name;
 
