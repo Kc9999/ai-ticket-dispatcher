@@ -8,13 +8,17 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
 
 import com.zxf.ticketdispatcher.dto.request.CreateTicketRequest;
 import com.zxf.ticketdispatcher.dto.request.ReassignRequest;
+import com.zxf.ticketdispatcher.dto.request.StatusTransitionRequest;
 import com.zxf.ticketdispatcher.dto.request.UpdateTicketRequest;
 import com.zxf.ticketdispatcher.dto.response.PagedResponse;
+import com.zxf.ticketdispatcher.dto.response.TicketLogResponse;
 import com.zxf.ticketdispatcher.dto.response.TicketResponse;
 import com.zxf.ticketdispatcher.service.TicketService;
+import java.util.List;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -96,6 +100,29 @@ public class TicketController {
             @Valid @RequestBody ReassignRequest request) {
         TicketResponse response = ticketService.reassign(id, request);
         return ResponseEntity.ok(response);
+    }
+
+    @Operation(summary = "变更工单状态", description = "流转: OPEN -> IN_PROGRESS -> RESOLVED -> CLOSED")
+    @ApiResponses({
+        @ApiResponse(responseCode = "200", description = "状态变更成功"),
+        @ApiResponse(responseCode = "400", description = "非法状态变更"),
+        @ApiResponse(responseCode = "403", description = "无权限操作")
+    })
+    @PutMapping("/{id}/status")
+    public ResponseEntity<TicketResponse> transition(
+            @PathVariable Long id,
+            @Valid @RequestBody StatusTransitionRequest request,
+            Authentication auth) {
+        Long userId = (Long) auth.getPrincipal();
+        String role = auth.getAuthorities().stream().findFirst()
+                .map(a -> a.getAuthority().replace("ROLE_", "")).orElse("AGENT");
+        return ResponseEntity.ok(ticketService.transition(id, request.getStatus(), userId, role));
+    }
+
+    @Operation(summary = "工单操作日志", description = "返回工单的状态变更、分配等历史记录")
+    @GetMapping("/{id}/logs")
+    public ResponseEntity<List<TicketLogResponse>> logs(@PathVariable Long id) {
+        return ResponseEntity.ok(ticketService.getLogs(id));
     }
 
     @PreAuthorize("hasRole('ADMIN')")

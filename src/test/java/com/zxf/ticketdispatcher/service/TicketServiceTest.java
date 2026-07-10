@@ -386,6 +386,203 @@ class TicketServiceTest {
         }
     }
 
+    // ──────────────────────────────────────────────────────
+    //  transition() — 状态流转
+    // ──────────────────────────────────────────────────────
+
+    @Nested
+    @DisplayName("transition()")
+    class Transition {
+
+        @Test
+        @DisplayName("OPEN → IN_PROGRESS 正常流转（客服操作自己的工单）")
+        void fromOpenToInProgress() {
+            when(ticketMapper.selectById(1L)).thenReturn(existingTicket);
+            when(ticketMapper.updateById(any(Ticket.class))).thenReturn(1);
+            when(assignmentLogMapper.insert(any(AssignmentLog.class))).thenReturn(1);
+            when(userMapper.selectById(2L)).thenReturn(agent);
+
+            TicketResponse resp = ticketService.transition(1L, "IN_PROGRESS", 2L, "AGENT");
+
+            assertThat(resp.getStatus()).isEqualTo("IN_PROGRESS");
+            verify(ticketMapper).updateById(ticketCaptor.capture());
+            assertThat(ticketCaptor.getValue().getStatus()).isEqualTo("IN_PROGRESS");
+
+            // 验证日志记录
+            ArgumentCaptor<AssignmentLog> logCaptor = ArgumentCaptor.forClass(AssignmentLog.class);
+            verify(assignmentLogMapper).insert(logCaptor.capture());
+            assertThat(logCaptor.getValue().getStrategy()).isEqualTo("STATUS_CHANGE");
+            assertThat(logCaptor.getValue().getReason()).isEqualTo("OPEN -> IN_PROGRESS");
+        }
+
+        @Test
+        @DisplayName("IN_PROGRESS → RESOLVED 正常流转")
+        void fromInProgressToResolved() {
+            existingTicket.setStatus("IN_PROGRESS");
+            when(ticketMapper.selectById(1L)).thenReturn(existingTicket);
+            when(ticketMapper.updateById(any(Ticket.class))).thenReturn(1);
+            when(assignmentLogMapper.insert(any(AssignmentLog.class))).thenReturn(1);
+            when(userMapper.selectById(2L)).thenReturn(agent);
+
+            TicketResponse resp = ticketService.transition(1L, "RESOLVED", 2L, "AGENT");
+
+            assertThat(resp.getStatus()).isEqualTo("RESOLVED");
+            verify(assignmentLogMapper).insert(any(AssignmentLog.class));
+        }
+
+        @Test
+        @DisplayName("RESOLVED → CLOSED 正常流转")
+        void fromResolvedToClosed() {
+            existingTicket.setStatus("RESOLVED");
+            when(ticketMapper.selectById(1L)).thenReturn(existingTicket);
+            when(ticketMapper.updateById(any(Ticket.class))).thenReturn(1);
+            when(assignmentLogMapper.insert(any(AssignmentLog.class))).thenReturn(1);
+            when(userMapper.selectById(2L)).thenReturn(agent);
+
+            TicketResponse resp = ticketService.transition(1L, "CLOSED", 2L, "AGENT");
+
+            assertThat(resp.getStatus()).isEqualTo("CLOSED");
+            verify(assignmentLogMapper).insert(any(AssignmentLog.class));
+        }
+
+        @Test
+        @DisplayName("管理员可操作任意工单")
+        void adminCanOperateAnyTicket() {
+            when(ticketMapper.selectById(1L)).thenReturn(existingTicket);
+            when(ticketMapper.updateById(any(Ticket.class))).thenReturn(1);
+            when(assignmentLogMapper.insert(any(AssignmentLog.class))).thenReturn(1);
+            when(userMapper.selectById(2L)).thenReturn(agent);
+
+            // 管理员不是该工单的处理人，但 role=ADMIN 可以操作
+            TicketResponse resp = ticketService.transition(1L, "IN_PROGRESS", 999L, "ADMIN");
+
+            assertThat(resp.getStatus()).isEqualTo("IN_PROGRESS");
+        }
+
+        @Test
+        @DisplayName("客服操作非自己的工单 → 拒绝")
+        void agentCannotOperateOtherTicket() {
+            when(ticketMapper.selectById(1L)).thenReturn(existingTicket);
+            // 客服 user 3 不是处理人 (assigneeId=2)
+
+            assertThrows(IllegalArgumentException.class, () ->
+                ticketService.transition(1L, "IN_PROGRESS", 3L, "AGENT"));
+
+            verify(ticketMapper, never()).updateById(any(Ticket.class));
+            verify(assignmentLogMapper, never()).insert(any(AssignmentLog.class));
+        }
+
+        @Test
+        @DisplayName("OPEN 直接跳到 RESOLVED → 拒绝")
+        void skipStateNotAllowed() {
+            when(ticketMapper.selectById(1L)).thenReturn(existingTicket);
+
+            assertThrows(IllegalArgumentException.class, () ->
+                ticketService.transition(1L, "RESOLVED", 2L, "AGENT"));
+
+            verify(ticketMapper, never()).updateById(any(Ticket.class));
+        }
+
+        @Test
+        @DisplayName("CLOSED 不能变更 → 拒绝")
+        void closedCannotTransition() {
+            existingTicket.setStatus("CLOSED");
+            when(ticketMapper.selectById(1L)).thenReturn(existingTicket);
+
+            assertThrows(IllegalArgumentException.class, () ->
+                ticketService.transition(1L, "IN_PROGRESS", 2L, "AGENT"));
+
+            verify(ticketMapper, never()).updateById(any(Ticket.class));
+        }
+
+        @Test
+        @DisplayName("非法状态值 → 拒绝")
+        void invalidStatusValue() {
+            when(ticketMapper.selectById(1L)).thenReturn(existingTicket);
+
+            assertThrows(IllegalArgumentException.class, () ->
+                ticketService.transition(1L, "DELETED", 2L, "AGENT"));
+
+            verify(ticketMapper, never()).updateById(any(Ticket.class));
+        }
+
+        @Test
+        @DisplayName("相同状态 → 拒绝")
+        void sameStatusRejected() {
+            when(ticketMapper.selectById(1L)).thenReturn(existingTicket);
+
+            assertThrows(IllegalArgumentException.class, () ->
+                ticketService.transition(1L, "OPEN", 2L, "AGENT"));
+
+            verify(ticketMapper, never()).updateById(any(Ticket.class));
+        }
+
+        @Test
+        @DisplayName("工单不存在 → 抛异常")
+        void ticketNotFound() {
+            when(ticketMapper.selectById(999L)).thenReturn(null);
+
+            assertThrows(ResourceNotFoundException.class, () ->
+                ticketService.transition(999L, "IN_PROGRESS", 2L, "AGENT"));
+        }
+    }
+
+    // ──────────────────────────────────────────────────────
+    //  getLogs() — 工单操作日志
+    // ──────────────────────────────────────────────────────
+
+    @Nested
+    @DisplayName("getLogs()")
+    class GetLogs {
+
+        @Test
+        @DisplayName("返回工单的操作日志列表")
+        void returnsLogs() {
+            AssignmentLog log1 = new AssignmentLog();
+            log1.setId(1L);
+            log1.setTicketId(1L);
+            log1.setAssigneeId(2L);
+            log1.setStrategy("AI_MATCH");
+            log1.setReason("AI 推荐处理人");
+            log1.setCreatedAt(LocalDateTime.of(2026, 7, 9, 20, 0));
+
+            AssignmentLog log2 = new AssignmentLog();
+            log2.setId(2L);
+            log2.setTicketId(1L);
+            log2.setAssigneeId(2L);
+            log2.setStrategy("STATUS_CHANGE");
+            log2.setReason("OPEN -> IN_PROGRESS");
+            log2.setCreatedAt(LocalDateTime.of(2026, 7, 9, 21, 0));
+
+            when(assignmentLogMapper.selectList(any())).thenReturn(List.of(log2, log1));
+            when(userMapper.selectById(2L)).thenReturn(agent);
+
+            var logs = ticketService.getLogs(1L);
+
+            assertThat(logs).hasSize(2);
+            assertThat(logs).extracting("strategy", "reason")
+                .containsExactly(
+                    tuple("STATUS_CHANGE", "OPEN -> IN_PROGRESS"),
+                    tuple("AI_MATCH", "AI 推荐处理人")
+                );
+            assertThat(logs).extracting("assigneeName").containsOnly("李四");
+        }
+
+        @Test
+        @DisplayName("无日志时返回空列表")
+        void returnsEmptyList() {
+            when(assignmentLogMapper.selectList(any())).thenReturn(null);
+
+            var logs = ticketService.getLogs(1L);
+            assertThat(logs).isEmpty();
+
+            // 也覆盖 selectList 返回空列表的情况
+            when(assignmentLogMapper.selectList(any())).thenReturn(List.of());
+            assertThat(ticketService.getLogs(1L)).isEmpty();
+        }
+    }
+
+
     // ──────────────────────────────
     //  reassign() — 人工纠偏
     // ──────────────────────────────

@@ -1,6 +1,6 @@
 # 智能工单分配系统 — 技术规格说明书
 
-> 版本: v1.0
+> 版本: v1.1
 > 最后更新: 2026-07-10
 
 ---
@@ -229,6 +229,25 @@ PUT /api/v1/tickets/{id}/reassign
   -> 记录 assignment_log (MANUAL_REASSIGN)
   -> 记录 assignment_feedback (original / new / reason)
 ```
+
+#### PUT `/api/v1/tickets/{id}/status` — 状态流转
+
+| Body 参数 | 类型 | 说明 |
+|-----------|------|------|
+| status | String | 目标状态: OPEN → IN_PROGRESS → RESOLVED → CLOSED |
+
+**状态机规则:**
+- OPEN 只能转为 IN_PROGRESS
+- IN_PROGRESS 只能转为 RESOLVED
+- RESOLVED 只能转为 CLOSED
+- CLOSED 终态，不能变更
+- 不能逆向流转，不能跳过中间状态
+
+**权限:** 客服仅操作自己的工单，管理员可操作全部
+
+#### GET `/api/v1/tickets/{id}/logs` — 工单操作日志
+
+返回按时间倒序排列的分配/状态变更历史记录（assignment_logs 表）。
 
 #### DELETE `/api/v1/tickets/{id}` — 删除工单
 
@@ -482,12 +501,14 @@ springdoc:
 ### 9.3 当前测试覆盖
 
 ```
-TicketServiceTest      — 11 tests, 全绿
+TicketServiceTest      — 27 tests, 全绿 (create 5 + findById 2 + findAll 2 + update 2
+                                       + delete 2 + reassign 2 + transition 10 + getLogs 2)
 UserServiceTest        — 10 tests, 全绿
 TicketAiServiceTest    —  6 tests, 全绿 (Mock ChatModel)
+AssignmentEngineTest   —  8 tests, 全绿
 TicketIntegrationTest  —  4 scenarios (需 Docker 环境)
 
-总计: 39 个单元测试全绿
+总计: 51 个单元测试全绿
 ```
 
 ---
@@ -618,11 +639,22 @@ POST /api/v1/tickets
 - P2: 前后端 .editorconfig 统一格式化
 - P2: StatsPage Skeleton 骨架屏加载
 
-### 10.9 待实现
+### 10.9 子阶段 B — 工单流转闭环（v1.1 完成）
+
+- ✅ PUT /api/v1/tickets/{id}/status — 状态流转端点
+- ✅ 状态机校验: OPEN → IN_PROGRESS → RESOLVED → CLOSED（不可逆序，不可跳过）
+- ✅ 枚举值合法性校验（无效状态值拒绝）
+- ✅ 同状态重复提交拒绝
+- ✅ assignment_logs 记录 STATUS_CHANGE 日志（含 oldStatus -> newStatus 迁移信息）
+- ✅ GET /api/v1/tickets/{id}/logs — 工单操作时间线
+- ✅ 权限控制: 客服仅操作自己的工单，管理员可操作全部
+- ✅ TicketServiceTest: 12 个新增测试（10 transition + 2 getLogs），全部通过
+
+### 10.10 待实现
 
 - 处理人技能标签体系（按工单分类匹配专业领域）
 - 分配结果审核与手动重分配接口
-- 工单流转日志 / 全生命周期追踪
+- 前端 Timeline 组件 + 列表状态按钮
 
 ---
 

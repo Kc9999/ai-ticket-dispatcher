@@ -6,6 +6,7 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.zxf.ticketdispatcher.dto.request.CreateTicketRequest;
 import com.zxf.ticketdispatcher.dto.request.UpdateTicketRequest;
 import com.zxf.ticketdispatcher.dto.response.PagedResponse;
+import com.zxf.ticketdispatcher.dto.response.TicketLogResponse;
 import com.zxf.ticketdispatcher.dto.response.TicketResponse;
 import com.zxf.ticketdispatcher.entity.Ticket;
 import com.zxf.ticketdispatcher.entity.User;
@@ -259,6 +260,85 @@ public class TicketService {
         populateAssigneeName(ticket);
         log.info("工单更新成功: id={}", id);
         return EntityMapper.toResponse(ticket);
+    }
+
+    @Transactional
+    public TicketResponse transition(Long ticketId, String newStatus, Long userId, String userRole) {
+        log.info("状态变更: ticketId={}, newStatus={}, operatorId={}, role={}",
+                ticketId, newStatus, userId, userRole);
+
+        Ticket ticket = ticketMapper.selectById(ticketId);
+        if (ticket == null) throw new ResourceNotFoundException("Ticket", ticketId);
+        String oldStatus = ticket.getStatus();
+
+        // 状态机校验 — 先校验目标状态是合法枚举值
+        try {
+            com.zxf.ticketdispatcher.enums.TicketStatus.valueOf(newStatus);
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException("非法的工单状态: " + newStatus);
+        }
+
+        if (oldStatus.equals(newStatus)) {
+            throw new IllegalArgumentException("工单已是 " + newStatus + " 状态，无需重复变更");
+        }
+
+        if ("OPEN".equals(oldStatus)) {
+            if (!"IN_PROGRESS".equals(newStatus))
+                throw new IllegalArgumentException("OPEN 只能转为 IN_PROGRESS");
+        } else if ("IN_PROGRESS".equals(oldStatus)) {
+            if (!"RESOLVED".equals(newStatus))
+                throw new IllegalArgumentException("IN_PROGRESS 只能转为 RESOLVED");
+        } else if ("RESOLVED".equals(oldStatus)) {
+            if (!"CLOSED".equals(newStatus))
+                throw new IllegalArgumentException("RESOLVED 只能转为 CLOSED");
+        } else if ("CLOSED".equals(oldStatus)) {
+            throw new IllegalArgumentException("已关闭的工单不能变更状态");
+        } else {
+            throw new IllegalArgumentException("不可识别的状态变更: " + oldStatus + " -> " + newStatus);
+        }
+
+        // 权限校验
+        if (!"ADMIN".equals(userRole) && (ticket.getAssigneeId() == null || !userId.equals(ticket.getAssigneeId())))
+            throw new IllegalArgumentException("只能操作分配给您的工单");
+
+        ticket.setStatus(newStatus);
+        ticketMapper.updateById(ticket);
+
+        // 记录到 assignment_logs
+        AssignmentLog alog = new AssignmentLog();
+        alog.setTicketId(ticket.getId());
+        alog.setAssigneeId(ticket.getAssigneeId());
+        alog.setStrategy("STATUS_CHANGE");
+        alog.setReason(oldStatus + " -> " + newStatus);
+        assignmentLogMapper.insert(alog);
+
+        populateAssigneeName(ticket);
+        populateAssignmentStrategy(ticket);
+        log.info("状态变更完成: id={}, {} -> {}", ticket.getId(), oldStatus, newStatus);
+        return EntityMapper.toResponse(ticket);
+    }
+
+    public List<TicketLogResponse> getLogs(Long ticketId) {
+        log.debug("查询工单日志: ticketId={}", ticketId);
+        var wrapper = new LambdaQueryWrapper<AssignmentLog>()
+                .eq(AssignmentLog::getTicketId, ticketId)
+                .orderByDesc(AssignmentLog::getCreatedAt);
+        List<AssignmentLog> logs = assignmentLogMapper.selectList(wrapper);
+        if (logs == null) return List.of();
+
+        return logs.stream().map(l -> {
+            TicketLogResponse r = new TicketLogResponse();
+            r.setId(l.getId());
+            r.setStrategy(l.getStrategy());
+            r.setReason(l.getReason());
+            r.setAssigneeId(l.getAssigneeId());
+            r.setCreatedAt(l.getCreatedAt());
+            if (l.getAssigneeId() != null) {
+                User u = userMapper.selectById(l.getAssigneeId());
+                if (u != null) r.setAssigneeName(u.getName());
+            }
+            return r;
+        }).toList();
     }
 
     @Transactional
