@@ -13,6 +13,9 @@ import com.zxf.ticketdispatcher.exception.ResourceNotFoundException;
 import com.zxf.ticketdispatcher.mapper.EntityMapper;
 import com.zxf.ticketdispatcher.entity.AssignmentLog;
 import com.zxf.ticketdispatcher.mapper.AssignmentLogMapper;
+import com.zxf.ticketdispatcher.mapper.AssignmentFeedbackMapper;
+import com.zxf.ticketdispatcher.entity.AssignmentFeedback;
+import com.zxf.ticketdispatcher.dto.request.ReassignRequest;
 import com.zxf.ticketdispatcher.mapper.TicketMapper;
 import com.zxf.ticketdispatcher.mapper.UserMapper;
 import com.zxf.ticketdispatcher.service.ai.AiTicketSuggestion;
@@ -34,6 +37,7 @@ public class TicketService {
     private final TicketMapper ticketMapper;
     private final UserMapper userMapper;
     private final AssignmentLogMapper assignmentLogMapper;
+    private final AssignmentFeedbackMapper assignmentFeedbackMapper;
     private final TicketAiService aiService;
     private final AssignmentEngine assignmentEngine;
 
@@ -266,5 +270,69 @@ public class TicketService {
         }
         ticketMapper.deleteById(id);
         log.info("工单删除成功: id={}", id);
+    }
+
+    /**
+     * 人工纠偏：重新分配工单处理人，并记录反馈数据。
+     * 更新负载（原处理人-1，新处理人+1），记录 assignment_log + assignment_feedback。
+     */
+    @Transactional
+    public TicketResponse reassign(Long ticketId, ReassignRequest request) {
+        log.info("人工纠偏: ticketId={}, newAssigneeId={}, reason={}",
+                ticketId, request.getNewAssigneeId(), request.getReason());
+
+        Ticket ticket = ticketMapper.selectById(ticketId);
+        if (ticket == null) {
+            throw new ResourceNotFoundException("Ticket", ticketId);
+        }
+
+        Long originalAssigneeId = ticket.getAssigneeId();
+
+        // 校验新处理人
+        User newAssignee = userMapper.selectById(request.getNewAssigneeId());
+        if (newAssignee == null) {
+            throw new ResourceNotFoundException("User", request.getNewAssigneeId());
+        }
+
+        // 更新工单
+        ticket.setAssigneeId(newAssignee.getId());
+        ticketMapper.updateById(ticket);
+
+        // 更新负载
+        if (originalAssigneeId != null) {
+            User originalUser = userMapper.selectById(originalAssigneeId);
+            if (originalUser != null && originalUser.getCurrentLoad() != null && originalUser.getCurrentLoad() > 0) {
+                originalUser.setCurrentLoad(originalUser.getCurrentLoad() - 1);
+                userMapper.updateById(originalUser);
+                log.debug("原处理人负载-1: id={}, newLoad={}", originalUser.getId(), originalUser.getCurrentLoad());
+            }
+        }
+        newAssignee.setCurrentLoad(newAssignee.getCurrentLoad() == null ? 1 : newAssignee.getCurrentLoad() + 1);
+        userMapper.updateById(newAssignee);
+        log.debug("新处理人负载+1: id={}, newLoad={}", newAssignee.getId(), newAssignee.getCurrentLoad());
+
+        // 记录分配日志
+        AssignmentLog logEntry = new AssignmentLog();
+        logEntry.setTicketId(ticket.getId());
+        logEntry.setAssigneeId(newAssignee.getId());
+        logEntry.setStrategy("MANUAL_REASSIGN");
+        logEntry.setReason("人工纠偏: " + request.getReason());
+        assignmentLogMapper.insert(logEntry);
+
+        // 记录反馈
+        AssignmentFeedback feedback = new AssignmentFeedback();
+        feedback.setTicketId(ticket.getId());
+        feedback.setOriginalAssigneeId(originalAssigneeId);
+        feedback.setNewAssigneeId(newAssignee.getId());
+        feedback.setReason(request.getReason());
+        assignmentFeedbackMapper.insert(feedback);
+
+        // 刷新内存数据并返回
+        populateAssigneeName(ticket);
+        ticket.setAssigneeName(newAssignee.getName());
+        ticket.setAssignmentStrategy("MANUAL_REASSIGN");
+        log.info("人工纠偏完成: ticketId={}, from={}, to={}, reason={}",
+                ticketId, originalAssigneeId, newAssignee.getId(), request.getReason());
+        return EntityMapper.toResponse(ticket);
     }
 }

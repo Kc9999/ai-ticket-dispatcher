@@ -1,6 +1,6 @@
 # 智能工单分配系统 — 技术规格说明书
 
-> 版本: v0.6
+> 版本: v0.7
 > 最后更新: 2026-07-10
 
 ---
@@ -110,7 +110,26 @@ CREATE TABLE assignment_logs (
 );
 ```
 
-### 3.6 Flyway 迁移脚本
+### 3.6 assignment_feedback 表（V5 新增）
+
+```sql
+CREATE TABLE assignment_feedback (
+    id                    BIGSERIAL    PRIMARY KEY,
+    ticket_id             BIGINT       NOT NULL REFERENCES tickets(id),
+    original_assignee_id  BIGINT       REFERENCES users(id),
+    new_assignee_id       BIGINT       REFERENCES users(id),
+    reason                TEXT         NOT NULL,
+    created_at            TIMESTAMP    NOT NULL DEFAULT NOW()
+);
+```
+
+| 字段 | 类型 | 说明 |
+|------|------|------|
+| original_assignee_id | BIGINT | 原处理人（AI/系统分配的）|
+| new_assignee_id | BIGINT | 新处理人（人工纠正的）|
+| reason | TEXT | 纠正原因，用于后续 Prompt 优化 / 模型微调 |
+
+### 3.7 Flyway 迁移脚本
 
 ```
 src/main/resources/db/migration/
@@ -191,6 +210,22 @@ src/main/resources/db/migration/
 #### GET `/api/v1/tickets/{id}` — 查单个工单
 
 #### PUT `/api/v1/tickets/{id}` — 更新工单
+
+#### PUT `/api/v1/tickets/{id}/reassign` — 人工纠偏
+
+| Body 参数 | 类型 | 说明 |
+|-----------|------|------|
+| newAssigneeId | Long | 新处理人 ID |
+| reason | String | 纠正原因，会记录到反馈表 |
+
+**数据回流链路：**
+```
+PUT /api/v1/tickets/{id}/reassign
+  -> 更新工单 assigneeId
+  -> 原处理人 load-1，新处理人 load+1
+  -> 记录 assignment_log (MANUAL_REASSIGN)
+  -> 记录 assignment_feedback (original / new / reason)
+```
 
 #### DELETE `/api/v1/tickets/{id}` — 删除工单
 
@@ -442,7 +477,7 @@ UserServiceTest        — 10 tests, 全绿
 TicketAiServiceTest    —  6 tests, 全绿 (Mock ChatModel)
 TicketIntegrationTest  —  4 scenarios (需 Docker 环境)
 
-总计: 27 个单元测试全绿
+总计: 39 个单元测试全绿
 ```
 
 ---
@@ -479,7 +514,27 @@ TicketIntegrationTest  —  4 scenarios (需 Docker 环境)
 - ✅ AssignmentEngineTest: 8 个单元测试覆盖全部策略和边界条件
 - ✅ TicketServiceTest.create(): 5 个 create 测试（手动 2 + 自动 3）
 
-### 10.4 分配策略追踪
+### 10.4 前端项目
+
+前端使用 React + Vite + Ant Design，独立项目位于 `ticket-dispatcher-ui/`。
+
+```
+src/
+├── api/              # axios 实例 + API 封装
+│   ├── client.js
+│   ├── ticket.js
+│   ├── user.js
+│   └── assignment.js
+├── components/       # Layout 布局
+├── pages/
+│   ├── CreateTicket.jsx   # 新建工单
+│   ├── TicketList.jsx     # 工单表格列表
+│   ├── TicketDetail.jsx   # 工单详情 + 纠偏弹窗
+│   └── AgentDashboard.jsx # 客服负载看板
+└── App.jsx           # 路由
+```
+
+### 10.5 分配策略追踪
 
 工单创建时，分配引擎的策略（AI_MATCH / LOAD_BALANCE / FALLBACK / MANUAL）被写入 `assignment_logs` 表。
 查询工单时，`TicketService.populateAssignmentStrategy()` 从该表最后一条日志回填 `assignmentStrategy` 到工单响应中。
@@ -509,7 +564,18 @@ POST /api/v1/tickets
               └─ FALLBACK: 全员满载 → 选负载最低的兜底
 ```
 
-### 10.5 待实现
+### 10.5 人工纠偏与反馈闭环（v0.7 实现）
+
+- Flyway V5: assignment_feedback 反馈表
+- AssignmentFeedback 实体 + Mapper
+- PUT /api/v1/tickets/{id}/reassign: 纠偏 API
+- 纠偏数据回流：原处理人 -> 新处理人 + 纠正原因 写入 assignment_feedback
+- 原处理人 load-1，新处理人 load+1
+- GET /api/v1/users/stats: 负载看板数据接口
+- 前端工单详情页：标题可点击、详情展示分配信息、纠偏弹窗
+- 前端客服负载看板：卡片式可视化 + 满载告警 + 统计面板
+
+### 10.6 待实现
 
 - 处理人技能标签体系（按工单分类匹配专业领域）
 - 分配结果审核与手动重分配接口

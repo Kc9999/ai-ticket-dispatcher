@@ -1,6 +1,9 @@
 package com.zxf.ticketdispatcher.service;
 
 import com.baomidou.mybatisplus.core.metadata.OrderItem;
+import com.zxf.ticketdispatcher.dto.request.ReassignRequest;
+import com.zxf.ticketdispatcher.entity.AssignmentFeedback;
+import com.zxf.ticketdispatcher.mapper.AssignmentFeedbackMapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.zxf.ticketdispatcher.dto.request.CreateTicketRequest;
 import com.zxf.ticketdispatcher.dto.request.UpdateTicketRequest;
@@ -49,6 +52,9 @@ class TicketServiceTest {
 
     @Mock
     AssignmentLogMapper assignmentLogMapper;
+
+    @Mock
+    AssignmentFeedbackMapper assignmentFeedbackMapper;
 
     @Mock
     TicketAiService aiService;
@@ -377,6 +383,65 @@ class TicketServiceTest {
 
             assertThrows(ResourceNotFoundException.class, () -> ticketService.delete(999L));
             verify(ticketMapper, never()).deleteById(anyLong());
+        }
+    }
+
+    // ──────────────────────────────
+    //  reassign() — 人工纠偏
+    // ──────────────────────────────
+
+    @Nested
+    @DisplayName("reassign()")
+    class Reassign {
+
+        @Test
+        @DisplayName("成功纠偏：更新工单、负载和反馈")
+        void success() {
+            Long ticketId = 1L;
+            Long newAssigneeId = 3L;
+            User newAgent = new User();
+            newAgent.setId(3L);
+            newAgent.setName("王五");
+            newAgent.setRole("AGENT");
+            newAgent.setCurrentLoad(0);
+            newAgent.setRating(4.5);
+
+            // 已有工单关联着李四 (agent.id=2)
+            when(ticketMapper.selectById(ticketId)).thenReturn(existingTicket);
+            when(userMapper.selectById(2L)).thenReturn(agent);   // 原处理人
+            when(userMapper.selectById(3L)).thenReturn(newAgent); // 新处理人
+            when(assignmentLogMapper.insert(any(AssignmentLog.class))).thenReturn(1);
+            when(assignmentFeedbackMapper.insert((AssignmentFeedback) any())).thenReturn(1);
+
+            ReassignRequest req = new ReassignRequest();
+            req.setNewAssigneeId(3L);
+            req.setReason("领域不匹配，指定前端工程师");
+
+            TicketResponse resp = ticketService.reassign(ticketId, req);
+
+            assertThat(resp.getAssigneeId()).isEqualTo(3L);
+            assertThat(resp.getAssigneeName()).isEqualTo("王五");
+            // 原负载 0 -> -1 无效所以不变
+            // 新负载 0 + 1 = 1
+
+            // 验证反馈记录
+            verify(assignmentFeedbackMapper).insert(any(AssignmentFeedback.class));
+            // 原负载为 0（不大于 0），不会 -1
+            // 但新处理人会 +1
+            verify(userMapper, times(1)).updateById(newAgent);
+        }
+
+        @Test
+        @DisplayName("工单不存在时抛异常")
+        void ticketNotFound() {
+            when(ticketMapper.selectById(999L)).thenReturn(null);
+
+            ReassignRequest req = new ReassignRequest();
+            req.setNewAssigneeId(2L);
+            req.setReason("测试");
+
+            assertThrows(ResourceNotFoundException.class, () -> ticketService.reassign(999L, req));
+            verify(assignmentFeedbackMapper, never()).insert((AssignmentFeedback) any());
         }
     }
 }

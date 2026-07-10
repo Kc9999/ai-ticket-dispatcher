@@ -8,6 +8,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import com.zxf.ticketdispatcher.dto.request.CreateUserRequest;
 import com.zxf.ticketdispatcher.dto.request.UpdateUserRequest;
 import com.zxf.ticketdispatcher.dto.response.UserResponse;
+import com.zxf.ticketdispatcher.dto.response.UserStatsResponse;
 import com.zxf.ticketdispatcher.service.UserService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -42,6 +43,12 @@ public class UserController {
     @GetMapping
     public ResponseEntity<List<UserResponse>> list() {
         return ResponseEntity.ok(userService.findAll());
+    }
+
+    @Operation(summary = "客服负载统计", description = "返回所有处理人的负载、评分、满载状态")
+    @GetMapping("/stats")
+    public ResponseEntity<List<UserStatsResponse>> stats() {
+        return ResponseEntity.ok(userService.findAllStats());
     }
 
     @Operation(summary = "查询单个用户")

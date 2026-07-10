@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.zxf.ticketdispatcher.dto.request.CreateUserRequest;
 import com.zxf.ticketdispatcher.dto.request.UpdateUserRequest;
 import com.zxf.ticketdispatcher.dto.response.UserResponse;
+import com.zxf.ticketdispatcher.dto.response.UserStatsResponse;
 import com.zxf.ticketdispatcher.entity.User;
 import com.zxf.ticketdispatcher.exception.ResourceNotFoundException;
 import com.zxf.ticketdispatcher.mapper.EntityMapper;
@@ -62,6 +63,28 @@ public class UserService {
         userMapper.updateById(user);
         log.info("用户更新成功: id={}", id);
         return EntityMapper.toResponse(user);
+    }
+
+    public List<UserStatsResponse> findAllStats() {
+        log.debug("查询处理人负载统计");
+        List<User> users = userMapper.selectList(null);
+        if (users == null) return List.of();
+        return users.stream()
+                .filter(u -> u.getRole() != null)
+                .map(u -> {
+                    UserStatsResponse r = new UserStatsResponse();
+                    r.setId(u.getId());
+                    r.setName(u.getName());
+                    r.setEmail(u.getEmail());
+                    r.setRole(u.getRole());
+                    r.setCurrentLoad(u.getCurrentLoad());
+                    r.setRating(u.getRating());
+                    r.setOverloaded(u.getCurrentLoad() != null && u.getCurrentLoad() >= 5);
+                    double score = (5.0 - (u.getCurrentLoad() == null ? 0 : Math.min(u.getCurrentLoad(), 5))) * (u.getRating() == null ? 1.0 : u.getRating() / 5.0);
+                    r.setScore(Math.round(score * 100.0) / 100.0);
+                    return r;
+                })
+                .toList();
     }
 
     @Transactional

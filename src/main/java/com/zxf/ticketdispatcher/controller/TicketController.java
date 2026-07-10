@@ -9,6 +9,7 @@ import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 
 import com.zxf.ticketdispatcher.dto.request.CreateTicketRequest;
+import com.zxf.ticketdispatcher.dto.request.ReassignRequest;
 import com.zxf.ticketdispatcher.dto.request.UpdateTicketRequest;
 import com.zxf.ticketdispatcher.dto.response.PagedResponse;
 import com.zxf.ticketdispatcher.dto.response.TicketResponse;
@@ -79,6 +80,19 @@ public class TicketController {
             @PathVariable Long id,
             @Valid @RequestBody UpdateTicketRequest request) {
         TicketResponse response = ticketService.update(id, request);
+        return ResponseEntity.ok(response);
+    }
+
+    @Operation(summary = "人工纠偏", description = "重新分配工单处理人，记录反馈数据")
+    @ApiResponses({
+        @ApiResponse(responseCode = "200", description = "纠偏成功"),
+        @ApiResponse(responseCode = "404", description = "工单或处理人不存在")
+    })
+    @PutMapping("/{id}/reassign")
+    public ResponseEntity<TicketResponse> reassign(
+            @PathVariable Long id,
+            @Valid @RequestBody ReassignRequest request) {
+        TicketResponse response = ticketService.reassign(id, request);
         return ResponseEntity.ok(response);
     }
 
