@@ -9,6 +9,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.stream.Collectors;
 
@@ -25,6 +26,28 @@ public class TicketAiService {
 
     private final ChatModel chatModel;
 
+    /** AI 调用重试配置 */
+    private static final int MAX_RETRIES = 2;
+    private static final long RETRY_BASE_DELAY_MS = 500;
+
+    private String callWithRetry(String prompt) {
+        Exception last = null;
+        for (int i = 0; i <= MAX_RETRIES; i++) {
+            try {
+                return chatModel.chat(prompt);
+            } catch (Exception e) {
+                last = e;
+                if (i < MAX_RETRIES) {
+                    log.warn("AI 调用失败（第{}次重试）: {}", i + 1, e.getMessage());
+                    try { Thread.sleep(RETRY_BASE_DELAY_MS * (i + 1)); } catch (InterruptedException ie) { Thread.currentThread().interrupt(); break; }
+                }
+            }
+        }
+        log.error("AI 调用重试全部失败({}次): {}", MAX_RETRIES + 1, last != null ? last.getMessage() : "未知");
+        // 让调用方处理异常，统一走 fallback
+        throw new RuntimeException("AI 调用失败（重试" + MAX_RETRIES + "次后）", last);
+    }
+
     /**
      * 根据工单标题和描述，建议优先级和分类。
      */
@@ -34,7 +57,7 @@ public class TicketAiService {
         String prompt = buildSuggestionPrompt(ticket.getTitle(), ticket.getDescription());
 
         log.debug("AI prompt:\n{}", prompt);
-        String response = chatModel.chat(prompt);
+        String response = callWithRetry(prompt);
         log.info("AI 响应:\n{}", response);
 
         return parseSuggestion(response);
@@ -56,7 +79,7 @@ public class TicketAiService {
                 agents);
 
         log.debug("AI prompt (assignee):\n{}", prompt);
-        String response = chatModel.chat(prompt);
+        String response = callWithRetry(prompt);
         log.info("AI 响应 (assignee):\n{}", response);
 
         Long assigneeId = parseAssigneeId(response);

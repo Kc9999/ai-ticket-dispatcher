@@ -1,0 +1,10 @@
+spring:
+  datasource:
+    # 开发环境：本地 PostgreSQL，用户密码由环境变量注入
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/ticket_dispatcher}
+    username: ${DB_USER:sun}
+    password: ${DB_PASSWORD:}
+
+logging:
+  level:
+    com.zxf.ticketdispatcher: DEBUG

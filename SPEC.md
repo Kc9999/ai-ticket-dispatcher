@@ -1,6 +1,6 @@
 # 智能工单分配系统 — 技术规格说明书
 
-> 版本: v0.8
+> 版本: v0.9
 > 最后更新: 2026-07-10
 
 ---
@@ -583,7 +583,20 @@ POST /api/v1/tickets
 - ✅ 统计概要面板: 总工单/待处理/处理中/已解决/AI分配/人工纠偏
 - ✅ AgentCard 组件提取重构
 
-### 10.7 待实现
+### 10.7 代码优化与工程基建（v0.9 实现）
+
+- P0: StatsService 改成 SQL 聚合查询（GROUP BY 替代全表扫描）
+- P0: TicketAiService 增加 retry 重试机制（最多 3 次，指数退避）
+- P1: EntityMapper.updateEntity assigneeId 耦合解耦
+- P1: ECharts 5 个图表组件提取（AccuracyGauge / StrategyPie / StatusPie / LoadBar / TrendLine）
+- P1: 前端 API 请求耗时追踪（>500ms 日志告警）
+- P1: TicketList 空状态处理
+- P2: application-dev.yaml / application-prod.yaml Profile 隔离
+- P2: spring-boot-starter-actuator 健康检查
+- P2: 前后端 .editorconfig 统一格式化
+- P2: StatsPage Skeleton 骨架屏加载
+
+### 10.8 待实现
 
 - 处理人技能标签体系（按工单分类匹配专业领域）
 - 分配结果审核与手动重分配接口

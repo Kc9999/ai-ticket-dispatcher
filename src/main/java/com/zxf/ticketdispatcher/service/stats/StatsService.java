@@ -1,6 +1,7 @@
 package com.zxf.ticketdispatcher.service.stats;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.zxf.ticketdispatcher.dto.response.StatsOverviewResponse;
 import com.zxf.ticketdispatcher.dto.response.StatsOverviewResponse.AgentStatsItem;
 import com.zxf.ticketdispatcher.dto.response.StatsOverviewResponse.DailyStatItem;
@@ -30,38 +31,48 @@ public class StatsService {
     private final AssignmentLogMapper assignmentLogMapper;
 
     public StatsOverviewResponse getOverview() {
-        log.debug("计算统计概览");
+        log.debug("计算统计概览（SQL聚合）");
         StatsOverviewResponse resp = new StatsOverviewResponse();
 
-        // 1. 工单总数 & 状态统计
-        List<Ticket> allTickets = ticketMapper.selectList(null);
-        if (allTickets == null) allTickets = List.of();
+        // 1. 工单总数 & 状态分布（单个聚合查询）
+        resp.setTotalTickets(ticketMapper.selectCount(null));
 
-        resp.setTotalTickets(allTickets.size());
-
-        Map<String, Long> statusCounts = allTickets.stream()
-                .collect(Collectors.groupingBy(
-                        t -> t.getStatus() != null ? t.getStatus() : "UNKNOWN",
-                        Collectors.counting()));
+        List<Map<String, Object>> statusRows = ticketMapper.selectMaps(
+                new QueryWrapper<Ticket>()
+                        .select("status, COUNT(*) as count")
+                        .groupBy("status"));
+        Map<String, Long> statusCounts = new HashMap<>();
+        for (Map<String, Object> row : statusRows) {
+            if (row != null) {
+                statusCounts.put(String.valueOf(row.get("status")), row.get("count") instanceof Number ? ((Number) row.get("count")).longValue() : 0);
+            }
+        }
         resp.setOpenTickets(statusCounts.getOrDefault("OPEN", 0L));
         resp.setInProgressTickets(statusCounts.getOrDefault("IN_PROGRESS", 0L));
         resp.setResolvedTickets(statusCounts.getOrDefault("RESOLVED", 0L));
         resp.setClosedTickets(statusCounts.getOrDefault("CLOSED", 0L));
-
         resp.setStatusDistribution(statusCounts.entrySet().stream()
                 .map(e -> { var i = new StatusCountItem(); i.setStatus(e.getKey()); i.setCount(e.getValue()); return i; })
                 .toList());
 
-        // 2. 分配策略统计
-        List<AssignmentLog> allLogs = assignmentLogMapper.selectList(null);
-        if (allLogs == null) allLogs = List.of();
-
-        long aiMatch = allLogs.stream().filter(l -> "AI_MATCH".equals(l.getStrategy())).count();
-        long loadBal = allLogs.stream().filter(l -> "LOAD_BALANCE".equals(l.getStrategy())).count();
-        long fallback = allLogs.stream().filter(l -> "FALLBACK".equals(l.getStrategy())).count();
-        long manualReassign = allLogs.stream().filter(l -> "MANUAL_REASSIGN".equals(l.getStrategy())).count();
-        long manual = allLogs.stream().filter(l -> "MANUAL".equals(l.getStrategy())).count();
-
+        // 2. 分配策略统计（单个聚合查询，替代全表扫描+stream）
+        List<Map<String, Object>> strategyRows = assignmentLogMapper.selectMaps(
+                new QueryWrapper<AssignmentLog>()
+                        .select("strategy, COUNT(*) as count")
+                        .groupBy("strategy"));
+        long aiMatch = 0, loadBal = 0, fallback = 0, manualReassign = 0, manual = 0;
+        for (Map<String, Object> row : strategyRows) {
+            if (row == null) continue;
+            String s = String.valueOf(row.get("strategy"));
+            long c = row.get("count") instanceof Number ? ((Number) row.get("count")).longValue() : 0;
+            switch (s) {
+                case "AI_MATCH": aiMatch = c; break;
+                case "LOAD_BALANCE": loadBal = c; break;
+                case "FALLBACK": fallback = c; break;
+                case "MANUAL_REASSIGN": manualReassign = c; break;
+                case "MANUAL": manual = c; break;
+            }
+        }
         resp.setAiMatchCount(aiMatch);
         resp.setLoadBalanceCount(loadBal);
         resp.setFallbackCount(fallback);
@@ -69,12 +80,11 @@ public class StatsService {
         resp.setManualCount(manual);
 
         long autoAssigned = aiMatch + loadBal + fallback;
-        long totalAssigned = autoAssigned + manualReassign;
-        resp.setAiAccuracyRate(totalAssigned > 0
+        resp.setAiAccuracyRate(autoAssigned + manualReassign > 0
                 ? Math.round((double) autoAssigned / (autoAssigned + manualReassign) * 10000.0) / 100.0
                 : 0.0);
 
-        // 3. 客服负载分布
+        // 3. 客服负载分布（全表 is ok，user 数很少）
         List<User> agents = userMapper.selectList(null);
         if (agents == null) agents = List.of();
         resp.setAgentLoadDistribution(agents.stream()
@@ -88,32 +98,29 @@ public class StatsService {
                 })
                 .toList());
 
-        // 4. 近 14 天工单创建趋势
+        // 4. 近 14 天趋势（日期聚合查询，仅日期索引扫描）
         LocalDate today = LocalDate.now();
         LocalDate fourteenDaysAgo = today.minusDays(13);
+        List<Map<String, Object>> dailyRows = ticketMapper.selectMaps(
+                new QueryWrapper<Ticket>()
+                        .select("DATE(created_at) as day, COUNT(*) as count")
+                        .ge("created_at", fourteenDaysAgo.atStartOfDay())
+                        .lt("created_at", today.plusDays(1).atStartOfDay())
+                        .groupBy("day")
+                        .orderByAsc("day"));
 
-        Map<String, Long> dailyCounts = new HashMap<>();
+        Map<String, Long> dailyMap = new HashMap<>();
         for (int i = 0; i < 14; i++) {
-            dailyCounts.put(fourteenDaysAgo.plusDays(i).toString(), 0L);
+            dailyMap.put(fourteenDaysAgo.plusDays(i).toString(), 0L);
         }
-
-        LocalDateTime start = fourteenDaysAgo.atStartOfDay();
-        LocalDateTime end = today.plusDays(1).atStartOfDay();
-        List<Ticket> recentTickets = ticketMapper.selectList(
-                new LambdaQueryWrapper<Ticket>()
-                        .ge(Ticket::getCreatedAt, start)
-                        .lt(Ticket::getCreatedAt, end));
-
-        if (recentTickets != null) {
-            recentTickets.forEach(t -> {
-                if (t.getCreatedAt() != null) {
-                    String date = t.getCreatedAt().toLocalDate().toString();
-                    dailyCounts.merge(date, 1L, Long::sum);
-                }
-            });
+        for (Map<String, Object> row : dailyRows) {
+            if (row != null) {
+                String day = String.valueOf(row.get("day"));
+                long c = row.get("count") instanceof Number ? ((Number) row.get("count")).longValue() : 0;
+                dailyMap.merge(day, c, Long::sum);
+            }
         }
-
-        resp.setDailyCreation(dailyCounts.entrySet().stream()
+        resp.setDailyCreation(dailyMap.entrySet().stream()
                 .sorted(Map.Entry.comparingByKey())
                 .map(e -> { var i = new DailyStatItem(); i.setDate(e.getKey()); i.setCount(e.getValue()); return i; })
                 .toList());

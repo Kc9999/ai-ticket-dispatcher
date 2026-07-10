@@ -41,6 +41,8 @@ public class EntityMapper {
             ticket.setCategory(request.getCategory());
         }
         ticket.setCreatorName(request.getCreatorName());
+        // assigneeId 由调用方管理时显式设置，此处不清空
+        // 详见 TicketService.update()
     }
 
     public static TicketResponse toResponse(Ticket ticket) {
