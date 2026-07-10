@@ -34,7 +34,8 @@ public class AssignmentEngine {
         "BUG",     List.of("Java", "前端", "数据库"),
         "FEATURE", List.of("Java", "Python", "前端"),
         "TASK",    List.of("运维", "数据库"),
-        "SUPPORT", List.of("用户系统", "英文")
+        "SUPPORT", List.of("用户系统", "英文", "支付"),
+        "PAYMENT", List.of("支付", "Java")
     );
 
     /**
