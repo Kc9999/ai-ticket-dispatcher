@@ -1,6 +1,6 @@
 # 智能工单分配系统 — 技术规格说明书
 
-> 版本: v0.3
+> 版本: v0.4
 > 最后更新: 2026-07-10
 
 ---
@@ -29,8 +29,8 @@
 | 数据库     | PostgreSQL                          | 16.x，数据库名 `ticket_dispatcher` |
 | 持久层     | MyBatis Plus                        | 3.5.17 (spring-boot4-starter)      |
 | 迁移工具   | Flyway                              | 社区版，手动 @Configuration 管理   |
-| AI 框架    | LangChain4j (DashScope 集成)        | Phase 2 引入                        |
-| LLM 服务   | 阿里百炼平台 (qwen-max 等)          | API Key 从环境变量读取              |
+| AI 框架    | LangChain4j (OpenAI 兼容模式)      | 1.17.2 (langchain4j-open-ai)       |
+| LLM 服务   | 阿里百炼 DashScope (qwen-plus)     | OpenAI 兼容端点, API Key 环境变量   |
 | API 文档   | SpringDoc OpenAPI                   | 3.0.3 (Swagger UI + /v3/api-docs)  |
 | 测试框架   | JUnit 5 + Mockito + AssertJ         | 单元测试 (Service 层)               |
 | 集成测试   | Testcontainers                      | 1.21.4 (容器化 PostgreSQL)          |
@@ -186,6 +186,7 @@ src/main/java/com/zxf/ticketdispatcher/
 │   ├── WebConfig.java                      -- CORS 跨域配置
 │   ├── FlywayConfig.java                   -- 手动 Flyway + BeanFactoryPostProcessor
 │   ├── DatabaseMetaObjectHandler.java      -- MyBatis Plus 审计时间戳自动填充
+│   ├── DashScopeConfig.java                -- DashScope ChatModel bean (qwen-plus)
 │   └── OpenApiConfig.java                  -- SpringDoc OpenAPI 元信息配置
 ├── controller/
 │   ├── RootController.java                  -- API 信息索引 (GET /)
@@ -217,7 +218,10 @@ src/main/java/com/zxf/ticketdispatcher/
 │   └── UserMapper.java                     -- BaseMapper<User>
 └── service/
     ├── TicketService.java                  -- LambdaQueryWrapper 动态查询 + Page 分页
-    └── UserService.java
+    ├── UserService.java
+    └── ai/
+        ├── TicketAiService.java             -- AI 工单分析: 优先级分类建议 + 处理人推荐
+        └── AiTicketSuggestion.java          -- AI 返回结果 POJO + JSON 解析
 ```
 
 ```
@@ -280,6 +284,18 @@ docs/
 <dependency>
     <groupId>org.flywaydb</groupId>
     <artifactId>flyway-database-postgresql</artifactId>
+</dependency>
+
+<!-- LangChain4j (Phase 2 AI 集成) -->
+<dependency>
+    <groupId>dev.langchain4j</groupId>
+    <artifactId>langchain4j-core</artifactId>
+    <version>1.17.2</version>
+</dependency>
+<dependency>
+    <groupId>dev.langchain4j</groupId>
+    <artifactId>langchain4j-open-ai</artifactId>
+    <version>1.17.2</version>
 </dependency>
 
 <!-- SpringDoc OpenAPI（SDD 核心依赖） -->
@@ -388,19 +404,44 @@ springdoc:
 ### 9.3 当前测试覆盖
 
 ```
-TicketServiceTest   — 11 tests, 全绿
-UserServiceTest     — 10 tests, 全绿
-TicketIntegrationTest — 4 scenarios (需 Docker 环境)
+TicketServiceTest      — 11 tests, 全绿
+UserServiceTest        — 10 tests, 全绿
+TicketAiServiceTest    —  6 tests, 全绿 (Mock ChatModel)
+TicketIntegrationTest  —  4 scenarios (需 Docker 环境)
+
+总计: 27 个单元测试全绿
 ```
 
 ---
 
-## 10. Phase 2 规划预览（不纳入本期实现）
+## 10. Phase 2 — AI 智能分配
 
-- 集成 LangChain4j + DashScope（阿里百炼 Qwen 模型）
-- AI 自动分配工单（Automatic Ticket Dispatch）
-- 工单智能分类与优先级推荐
-- 处理人技能标签 / 负载均衡
+### 10.1 已完成（v0.4）
+
+- ✅ LangChain4j 1.17.2 集成: langchain4j-core + langchain4j-open-ai
+- ✅ DashScopeConfig: ChatModel bean 配置，指向百炼 OpenAI 兼容端点 (`dashscope.aliyuncs.com/compatible-mode/v1`)
+- ✅ TicketAiService: 工单优先级/分类 AI 建议 + 处理人智能推荐
+- ✅ AiTicketSuggestion: AI 响应 POJO，含 JSON 解析和 fallback 逻辑
+- ✅ TicketAiServiceTest: 6 个单元测试全绿（Mock ChatModel）
+
+### 10.2 AI 服务接口
+
+**TicketAiService.suggest(Ticket)** → AiTicketSuggestion
+- 输入: 工单标题 + 描述
+- 输出: `{ priority, category, reason }`
+- 模型: qwen-plus, temperature=0.3, maxTokens=2048
+- Fallback: MEDIUM / TASK
+
+**TicketAiService.suggestAssignee(Ticket, List<User>)** → UserResponse
+- 输入: 工单 + 候选处理人列表
+- 输出: 推荐的处理人（含姓名和角色）
+- 推荐维度: 工单紧急程度、处理人角色、领域匹配
+
+### 10.3 待实现
+
+- AI 分配 Controller 端点（`POST /api/v1/ai/suggest` 等）
+- 处理人技能标签体系
+- 负载均衡权重分配
 - 分配结果审核与手动重分配
 - 工单流转日志 / 操作记录
 

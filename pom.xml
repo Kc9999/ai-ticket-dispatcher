@@ -18,6 +18,7 @@
         <mybatis-plus.version>3.5.17</mybatis-plus.version>
         <springdoc.version>3.0.3</springdoc.version>
         <jacoco.version>0.8.12</jacoco.version>
+        <langchain4j.version>1.17.2</langchain4j.version>
     </properties>
 
 
@@ -52,7 +53,19 @@
             <optional>true</optional>
         </dependency>
 
-        <!-- SpringDoc OpenAPI (SDD) -->
+        <!-- LangChain4j (AI Integration) -->
+        <dependency>
+            <groupId>dev.langchain4j</groupId>
+            <artifactId>langchain4j-core</artifactId>
+            <version>${langchain4j.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>dev.langchain4j</groupId>
+            <artifactId>langchain4j-open-ai</artifactId>
+            <version>${langchain4j.version}</version>
+        </dependency>
+
+<!-- SpringDoc OpenAPI (SDD) -->
         <dependency>
             <groupId>org.springdoc</groupId>
             <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
