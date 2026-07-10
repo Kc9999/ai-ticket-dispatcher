@@ -176,7 +176,7 @@ class TicketServiceTest {
 
                 // 分配引擎：负载均衡
                 var result = AssignmentResult.success(agent, "LOAD_BALANCE", "负载低");
-                when(assignmentEngine.assign(anyList(), eq(null))).thenReturn(result);
+                when(assignmentEngine.assign(anyList(), eq(null), any())).thenReturn(result);
 
                 when(userMapper.selectById(2L)).thenReturn(agent);
                 when(userMapper.selectById(2L)).thenReturn(agent);
@@ -207,7 +207,7 @@ class TicketServiceTest {
                 when(aiService.suggestAssignee(any(Ticket.class), anyList())).thenReturn(aiPick);
 
                 var result = AssignmentResult.success(agent, "AI_MATCH", "AI 推荐");
-                when(assignmentEngine.assign(anyList(), eq(2L))).thenReturn(result);
+                when(assignmentEngine.assign(anyList(), eq(2L), any())).thenReturn(result);
 
                 when(userMapper.selectById(2L)).thenReturn(agent);
                 when(userMapper.selectById(2L)).thenReturn(agent);
@@ -227,7 +227,7 @@ class TicketServiceTest {
                 var suggestion = AiTicketSuggestion.fallback();
                 when(aiService.suggest(any(Ticket.class))).thenReturn(suggestion);
                 when(assignmentEngine.fetchAgents()).thenReturn(List.of());
-                when(assignmentEngine.assign(anyList(), any())).thenReturn(
+                when(assignmentEngine.assign(anyList(), any(), any())).thenReturn(
                         AssignmentResult.fallback("无可用"));
 
                 when(ticketMapper.insert(any(Ticket.class))).thenReturn(1);

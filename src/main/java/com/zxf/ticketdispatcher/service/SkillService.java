@@ -88,4 +88,12 @@ public class SkillService {
                 })
                 .toList();
     }
+
+/** 根据技能名称查找对应的 ID 列表（用于分类→技能映射）。 */
+    public List<Long> resolveSkillIds(List<String> names) {
+        if (names == null || names.isEmpty()) return List.of();
+        List<Skill> skills = skillMapper.selectList(
+                new LambdaQueryWrapper<Skill>().in(Skill::getName, names));
+        return skills.stream().map(Skill::getId).toList();
+    }
 }

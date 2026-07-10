@@ -145,7 +145,7 @@ public class TicketService {
         }
 
         // 5. 分配引擎执行
-        AssignmentResult result = assignmentEngine.assign(agents, aiAssigneeId);
+        AssignmentResult result = assignmentEngine.assign(agents, aiAssigneeId, request.getCategory());
         if (!result.isSuccess()) {
             log.warn("分配引擎失败，工单不指定处理人");
             // 分配失败时仍然创建工单，但不指定处理人
